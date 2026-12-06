@@ -1,0 +1,196 @@
+import type {
+  AnswerLength,
+  AnswerStyle,
+  HistoryItem,
+  MeetingMode,
+  Settings
+} from '@shared/types'
+
+const MODE_LABEL: Record<MeetingMode, string> = {
+  interview: 'job interview',
+  standup: 'team standup / meeting',
+  client: 'call with a freelance client'
+}
+
+const MODE_RULES: Record<MeetingMode, string> = {
+  interview:
+    'This is a job interview. Show experience from the CV that matches the job description. For behavioural questions use a short situation, action, result flow, but keep it conversational.',
+  standup:
+    'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
+  client:
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context; use a placeholder instead. If the requirement is unclear, end with one short clarifying question.'
+}
+
+const LENGTH_RULES: Record<AnswerLength, string> = {
+  short: '1-2 sentences, about 15-30 words.',
+  medium: '3-4 sentences, about 40-70 words.',
+  long: '5-7 sentences, about 90-140 words.'
+}
+
+const STYLE_RULES: Record<AnswerStyle, string> = {
+  simple: 'Simple: everyday words, short sentences, no idioms or rare words (B1 level).',
+  professional: 'Professional and polite, clear business language.',
+  friendly: 'Warm and friendly, conversational, still professional.',
+  technical: 'Technically precise with correct terms and concrete details, but still easy to say aloud.',
+  confident: 'Confident and direct: no hedging such as "maybe" or "I think"; state things clearly.'
+}
+
+const MAX_FIELD = 2500
+const MAX_CV = 6000
+const MAX_HISTORY_CHARS = 3500
+
+function clip(text: string, max: number): string {
+  const t = text.trim()
+  return t.length > max ? t.slice(0, max) + ' …[cut]' : t
+}
+
+export function nativeDescription(native: string): string {
+  if (native === 'Roman Urdu') {
+    return 'Roman Urdu (Urdu written in English letters the way Pakistanis text, e.g. "Wo pooch rahe hain ke aap ka experience kitna hai")'
+  }
+  if (native === 'Urdu') return 'Urdu in Urdu script (اردو)'
+  return native
+}
+
+export function modeLabel(mode: MeetingMode): string {
+  return MODE_LABEL[mode]
+}
+
+export function formatHistory(history: HistoryItem[]): string {
+  const lines: string[] = []
+  let size = 0
+  // Walk backwards so the most recent lines survive the size cap.
+  for (let i = history.length - 1; i >= 0; i--) {
+    const line = `${history[i].speaker === 'them' ? 'Them' : 'You'}: ${history[i].text}`
+    if (size + line.length > MAX_HISTORY_CHARS) break
+    lines.unshift(line)
+    size += line.length
+  }
+  return lines.length ? lines.join('\n') : '(nothing yet)'
+}
+
+export function contextBlock(s: Settings): string {
+  const parts: string[] = []
+  const add = (label: string, value: string, max = MAX_FIELD): void => {
+    if (value.trim()) parts.push(`### ${label}\n${clip(value, max)}`)
+  }
+  const { name, role } = s.profile
+  if (name || role) parts.push(`### About the user\n${[name, role].filter(Boolean).join(', ')}`)
+
+  if (s.mode === 'interview') {
+    const c = s.contexts.interview
+    add('CV / Resume', c.cv, MAX_CV)
+    add('Job description', c.jobDescription)
+    add('Company / project', c.company)
+    add('Custom instructions', c.custom)
+  } else if (s.mode === 'standup') {
+    const c = s.contexts.standup
+    add('Daily update', c.dailyUpdate)
+    add('Agenda / topic', c.agenda)
+    add('Current tasks', c.currentTasks)
+    add('Custom instructions', c.custom)
+  } else {
+    const c = s.contexts.client
+    add('Project details', c.project)
+    add('Skills and portfolio', c.skills)
+    add('Rates and availability', c.rates)
+    add('Custom instructions', c.custom)
+  }
+  return parts.length ? parts.join('\n\n') : '(no context given)'
+}
+
+const PRONUNCIATION_RULE = (native: string): string =>
+  `pronunciation: up to 4 words from the text that a ${native} speaker may find hard to say, each with an easy respelling, e.g. {"word":"authentication","say":"aw-THEN-ti-KAY-shun"}. Use [] when nothing is hard or the text is already in the user's own language.`
+
+export function analyzePrompt(s: Settings, text: string, language: string, history: HistoryItem[]): string[] {
+  const system = `You help a ${s.nativeLanguage} speaker follow a live ${modeLabel(s.mode)}. "Them" is the other person, "You" is the user.
+For the NEW LINE spoken by Them:
+1. translation: translate the NEW LINE into ${nativeDescription(s.nativeLanguage)}. Give the natural meaning, not word-for-word. Keep technical words (React, API, deadline, invoice) in English.
+2. is_question: true if the NEW LINE, together with Them's lines just before it, asks the user something or clearly expects the user to reply now (a question, or a request like "tell me about...", "walk me through...", "can you..."). false for plain statements, greetings, small talk that needs no answer, or when Them is clearly still mid-sentence.
+3. question: when is_question is true, the complete question written clearly in its original language, joining earlier partial lines if the question was split. Otherwise "".
+Return only JSON: {"translation": "...", "is_question": true, "question": "..."}`
+  const user = `Recent conversation:\n${formatHistory(history)}\n\nNEW LINE (Them, ${language || 'unknown language'}): "${text}"`
+  return [system, user]
+}
+
+export function answerPrompt(
+  s: Settings,
+  question: string,
+  language: string,
+  history: HistoryItem[],
+  length: AnswerLength,
+  style: AnswerStyle,
+  simplify: boolean
+): string[] {
+  const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : '']
+    .filter(Boolean)
+    .join(', ')
+  const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
+
+Rules:
+- Language of the answer: ${language}.
+- Length: ${LENGTH_RULES[length]}
+- Style: ${STYLE_RULES[style]}${simplify ? '\n- Make it extra easy to say: very common words, sentences of at most 12 words, no idioms.' : ''}
+- It is read aloud from a screen: plain spoken sentences only. No lists, markdown, emojis or stage directions.
+- Answer the actual question directly in the first sentence. Sound like a person talking, not an essay.
+- Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
+- ${MODE_RULES[s.mode]}
+
+Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.
+
+CONTEXT:
+${contextBlock(s)}`
+  const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"`
+  return [system, user]
+}
+
+/** Meaning + pronunciation for an answer that is already on screen. */
+export function extrasPrompt(s: Settings, answer: string, language: string): string[] {
+  const system = `The user is a ${s.nativeLanguage} speaker about to say a sentence in ${language}.
+Return only JSON: {"meaning": "...", "pronunciation": [{"word": "...", "say": "..."}]}
+- meaning: the text translated into ${nativeDescription(s.nativeLanguage)}, natural, not word-for-word.
+- ${PRONUNCIATION_RULE(s.nativeLanguage)}`
+  return [system, `Text: "${answer}"`]
+}
+
+export function explainPrompt(s: Settings, question: string, language: string, history: HistoryItem[]): string[] {
+  const native = nativeDescription(s.nativeLanguage)
+  const system = `You help a ${s.nativeLanguage} speaker understand what they were just asked in a live ${modeLabel(s.mode)}. Write everything in ${native}, in very simple words.
+Return only JSON:
+{"explanation": "what is being asked, 1-3 sentences",
+ "expected_answer": "what kind of answer they want and what to include, 1-2 sentences",
+ "key_terms": [{"term": "difficult word or phrase from the question", "meaning": "its meaning"}]}
+key_terms: 0-4 items.`
+  const user = `Conversation:\n${formatHistory(history)}\n\nQuestion (spoken in ${language}): "${question}"`
+  return [system, user]
+}
+
+export function composePrompt(
+  s: Settings,
+  input: string,
+  language: string,
+  history: HistoryItem[],
+  style: AnswerStyle
+): string[] {
+  const system = `The user is a ${s.nativeLanguage} speaker in a live ${modeLabel(s.mode)}. They typed what they want to say, possibly in Roman Urdu, Urdu, Hindi, a mix, or broken English. Rewrite it as something they can say aloud in ${language}.
+- Keep their meaning exactly. Do not add new facts, numbers or promises.
+- Style: ${STYLE_RULES[style]}
+- Plain spoken sentences only, first person.
+Also return:
+- meaning: your text translated into ${nativeDescription(s.nativeLanguage)}.
+- ${PRONUNCIATION_RULE(s.nativeLanguage)}
+Return only JSON: {"text": "...", "meaning": "...", "pronunciation": [{"word": "...", "say": "..."}]}`
+  const user = `Conversation for context:\n${formatHistory(history)}\n\nWhat I want to say: "${input}"`
+  return [system, user]
+}
+
+export function summaryPrompt(s: Settings, history: HistoryItem[]): string[] {
+  const system = `Summarize this ${modeLabel(s.mode)} for the user${s.profile.name ? ` (${s.profile.name})` : ''}. "Them" is the other person, "You" is the user.
+Return only JSON:
+{"overview": "3-5 sentence summary in English",
+ "overview_native": "the same summary in ${nativeDescription(s.nativeLanguage)}",
+ "key_points": ["up to 6 short points in English"],
+ "action_items": ["what the user must do next, with any deadline, number or price mentioned; [] if none"]}`
+  const user = `Full conversation:\n${history.map((h) => `${h.speaker === 'them' ? 'Them' : 'You'}: ${h.text}`).join('\n').slice(-12000)}`
+  return [system, user]
+}

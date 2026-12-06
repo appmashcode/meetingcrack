@@ -1,0 +1,587 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type {
+  AnswerLength,
+  AnswerResult,
+  AnswerStyle,
+  ComposeResult,
+  ExplainResult,
+  HistoryItem,
+  Settings,
+  Speaker,
+  SummaryResult,
+  TranscriptLine
+} from '@shared/types'
+import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
+import { randomFiller } from '../lib/phrases'
+
+export type SessionStatus = 'idle' | 'starting' | 'listening' | 'paused' | 'stopped'
+
+export interface LiveLine extends TranscriptLine {
+  pending?: boolean
+}
+
+export interface Suggestion {
+  id: string
+  lineId?: string
+  question: string
+  questionMeaning?: string
+  language: string
+  length: AnswerLength
+  style: AnswerStyle
+  simplify: boolean
+  filler: string
+  status: 'loading' | 'done' | 'error'
+  result?: AnswerResult
+  extrasLoading?: boolean
+  error?: string
+  explain?: { status: 'loading' | 'done' | 'error'; data?: ExplainResult; error?: string }
+}
+
+export interface AsyncState<T> {
+  status: 'idle' | 'loading' | 'done' | 'error'
+  data?: T
+  error?: string
+}
+
+export interface Toast {
+  id: string
+  message: string
+}
+
+export interface Levels {
+  them: number
+  you: number
+  themSpeaking: boolean
+  youSpeaking: boolean
+}
+
+const uid = (): string => Math.random().toString(36).slice(2, 10)
+const HISTORY_LINES = 30
+const TURN_GAP_MS = 6000
+
+const QUESTION_START =
+  /^(so,?\s+|and\s+|okay,?\s+|ok,?\s+)?(what|why|how|when|where|who|whom|whose|which|can you|could you|would you|will you|do you|did you|does|are you|were you|have you|has|is there|is it|tell me|walk me|explain|describe|share|give me|talk about)\b/
+
+/**
+ * Instant local check so an answer can start right after transcription,
+ * without waiting for the AI to classify the line.
+ */
+export function looksLikeQuestion(text: string): boolean {
+  const t = text.trim().toLowerCase()
+  return /[?？؟]\s*$/.test(t) || QUESTION_START.test(t)
+}
+
+/** Languages the user already understands, so translating them adds nothing. */
+function understands(native: string, spoken: string): boolean {
+  const lang = spoken.toLowerCase()
+  if (!lang) return false
+  if (native === 'Roman Urdu' || native === 'Urdu' || native === 'Hindi') {
+    return lang === 'urdu' || lang === 'hindi'
+  }
+  return lang === native.toLowerCase()
+}
+
+export function useSession(
+  settings: Settings,
+  updateSettings: (patch: Partial<Settings>) => void,
+  flushSettings: () => Promise<void>
+) {
+  const [status, setStatusState] = useState<SessionStatus>('idle')
+  const [lines, setLinesState] = useState<LiveLine[]>([])
+  const [suggestions, setSuggestionsState] = useState<Suggestion[]>([])
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [compose, setCompose] = useState<AsyncState<ComposeResult>>({ status: 'idle' })
+  const [summary, setSummary] = useState<AsyncState<SummaryResult>>({ status: 'idle' })
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [levels, setLevels] = useState<Levels>({ them: 0, you: 0, themSpeaking: false, youSpeaking: false })
+
+  const statusRef = useRef<SessionStatus>('idle')
+  const linesRef = useRef<LiveLine[]>([])
+  const suggestionsRef = useRef<Suggestion[]>([])
+  const activeRef = useRef(-1)
+  const settingsRef = useRef(settings)
+  const capturesRef = useRef<Partial<Record<Speaker, AudioCapture>>>({})
+  const levelsRef = useRef<Levels>({ them: 0, you: 0, themSpeaking: false, youSpeaking: false })
+  const answerTokens = useRef(new Map<string, string>())
+  const streamOwners = useRef(new Map<string, string>())
+  const lastToast = useRef<{ message: string; at: number }>({ message: '', at: 0 })
+
+  settingsRef.current = settings
+
+  // ---------- small state helpers that keep refs and React state in sync ----------
+  const setStatus = useCallback((s: SessionStatus) => {
+    statusRef.current = s
+    setStatusState(s)
+  }, [])
+
+  const setLines = useCallback((fn: (prev: LiveLine[]) => LiveLine[]) => {
+    linesRef.current = fn(linesRef.current)
+    setLinesState(linesRef.current)
+  }, [])
+
+  const patchLine = useCallback(
+    (id: string, patch: Partial<LiveLine>) =>
+      setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l))),
+    [setLines]
+  )
+
+  const setSuggestions = useCallback((fn: (prev: Suggestion[]) => Suggestion[]) => {
+    suggestionsRef.current = fn(suggestionsRef.current)
+    setSuggestionsState(suggestionsRef.current)
+  }, [])
+
+  const patchSuggestion = useCallback(
+    (id: string, patch: Partial<Suggestion>) =>
+      setSuggestions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s))),
+    [setSuggestions]
+  )
+
+  const setActive = useCallback((i: number) => {
+    activeRef.current = i
+    setActiveIndex(i)
+  }, [])
+
+  const toast = useCallback((message: string) => {
+    const now = Date.now()
+    // Rate-limit errors can fire for every utterance; show each message once in a while.
+    if (lastToast.current.message === message && now - lastToast.current.at < 8000) return
+    lastToast.current = { message, at: now }
+    const id = uid()
+    setToasts((prev) => [...prev.slice(-2), { id, message }])
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 7000)
+  }, [])
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  // ---------- conversation helpers ----------
+  const history = useCallback((beforeId?: string): HistoryItem[] => {
+    let list = linesRef.current.filter((l) => l.text)
+    if (beforeId) {
+      const idx = list.findIndex((l) => l.id === beforeId)
+      if (idx >= 0) list = list.slice(0, idx)
+    }
+    return list.slice(-HISTORY_LINES).map((l) => ({ speaker: l.speaker, text: l.text }))
+  }, [])
+
+  /** Forced meeting language, or the language the other person has used most recently. */
+  const meetingLanguage = useCallback((): string => {
+    const forced = settingsRef.current.meetingLanguage
+    if (forced && forced !== 'auto') return forced
+    const recent = linesRef.current.filter((l) => l.speaker === 'them' && l.language).slice(-8)
+    const counts = new Map<string, number>()
+    for (const l of recent) counts.set(l.language, (counts.get(l.language) ?? 0) + 1)
+    let best = 'English'
+    let max = 0
+    for (const [lang, n] of counts) {
+      if (n > max) {
+        best = lang
+        max = n
+      }
+    }
+    return best
+  }, [])
+
+  // ---------- answers ----------
+  const runAnswer = useCallback(
+    async (id: string) => {
+      const sug = suggestionsRef.current.find((s) => s.id === id)
+      if (!sug) return
+      const token = uid()
+      answerTokens.current.set(id, token)
+      streamOwners.current.set(token, id)
+      patchSuggestion(id, { status: 'loading', error: undefined, result: undefined, extrasLoading: false })
+      const res = await window.api.answer({
+        streamId: token,
+        question: sug.question,
+        language: sug.language,
+        history: history(sug.lineId),
+        length: sug.length,
+        style: sug.style,
+        simplify: sug.simplify
+      })
+      streamOwners.current.delete(token)
+      if (answerTokens.current.get(id) !== token) return // a newer request replaced this one
+      if (!res.ok) {
+        patchSuggestion(id, { status: 'error', error: res.error })
+        toast(res.error)
+        return
+      }
+      const answer = res.data.answer
+      patchSuggestion(id, {
+        status: 'done',
+        result: { answer, meaning: '', pronunciation: [] },
+        extrasLoading: true
+      })
+      // Meaning and pronunciation come second, so they never delay the answer itself.
+      const extras = await window.api.answerExtras({ answer, language: sug.language })
+      if (answerTokens.current.get(id) !== token) return
+      patchSuggestion(id, {
+        extrasLoading: false,
+        ...(extras.ok ? { result: { answer, ...extras.data } } : {})
+      })
+    },
+    [history, patchSuggestion, toast]
+  )
+
+  // Streamed answer pieces arrive here and are appended to their suggestion.
+  useEffect(
+    () =>
+      window.api.onAnswerDelta(({ streamId, text }) => {
+        const id = streamOwners.current.get(streamId)
+        if (!id || answerTokens.current.get(id) !== streamId) return
+        setSuggestions((prev) =>
+          prev.map((s) =>
+            s.id === id
+              ? {
+                  ...s,
+                  result: {
+                    answer: (s.result?.answer ?? '') + text,
+                    meaning: '',
+                    pronunciation: []
+                  }
+                }
+              : s
+          )
+        )
+      }),
+    [setSuggestions]
+  )
+
+  const createSuggestion = useCallback(
+    (question: string, language: string, lineId?: string, questionMeaning?: string): string => {
+      const s = settingsRef.current
+      const sug: Suggestion = {
+        id: uid(),
+        lineId,
+        question,
+        questionMeaning,
+        language,
+        length: s.answerLength,
+        style: s.answerStyle,
+        simplify: false,
+        filler: randomFiller(language),
+        status: 'loading'
+      }
+      setSuggestions((prev) => [...prev, sug])
+      setActive(suggestionsRef.current.length - 1)
+      void runAnswer(sug.id)
+      return sug.id
+    },
+    [runAnswer, setActive, setSuggestions]
+  )
+
+  /** Answers a transcript line (default: what the other person said last). */
+  const answerLine = useCallback(
+    (lineId?: string): string | null => {
+      const all = linesRef.current.filter((l) => l.text)
+      let line: LiveLine | undefined
+      let question = ''
+      if (lineId) {
+        line = all.find((l) => l.id === lineId)
+        question = line?.question || line?.text || ''
+      } else {
+        // Join everything the other person said since the user last spoke (max 3 lines),
+        // because a question is often split across pauses.
+        const lastYou = all.map((l) => l.speaker).lastIndexOf('you')
+        const theirs = all.slice(lastYou + 1).filter((l) => l.speaker === 'them').slice(-3)
+        line = theirs[theirs.length - 1] ?? [...all].reverse().find((l) => l.speaker === 'them')
+        if (line?.question) question = line.question
+        else question = (theirs.length ? theirs : line ? [line] : []).map((l) => l.text).join(' ')
+      }
+      if (!line || !question) {
+        toast('Abhi tak saamne wale ne kuch nahi bola.')
+        return null
+      }
+      const existing = suggestionsRef.current.findIndex((s) => s.lineId === line!.id)
+      if (existing >= 0) {
+        setActive(existing)
+        return suggestionsRef.current[existing].id
+      }
+      return createSuggestion(question, line.language || meetingLanguage(), line.id, line.translation)
+    },
+    [createSuggestion, meetingLanguage, setActive, toast]
+  )
+
+  const activeSuggestion = (): Suggestion | undefined => suggestionsRef.current[activeRef.current]
+
+  const regenerate = useCallback(
+    (changes: Partial<Pick<Suggestion, 'length' | 'style' | 'simplify'>> = {}) => {
+      const sug = activeSuggestion()
+      if (!sug) return
+      patchSuggestion(sug.id, changes)
+      void runAnswer(sug.id)
+    },
+    [patchSuggestion, runAnswer]
+  )
+
+  const setLength = useCallback(
+    (length: AnswerLength) => {
+      updateSettings({ answerLength: length })
+      regenerate({ length, simplify: false })
+    },
+    [regenerate, updateSettings]
+  )
+
+  const setStyle = useCallback(
+    (style: AnswerStyle) => {
+      updateSettings({ answerStyle: style })
+      regenerate({ style, simplify: false })
+    },
+    [regenerate, updateSettings]
+  )
+
+  const simplify = useCallback(() => regenerate({ simplify: true }), [regenerate])
+
+  const explain = useCallback(async () => {
+    let sug = activeSuggestion()
+    if (!sug) {
+      const id = answerLine()
+      sug = suggestionsRef.current.find((s) => s.id === id)
+      if (!sug) return
+    }
+    const id = sug.id
+    patchSuggestion(id, { explain: { status: 'loading' } })
+    const res = await window.api.explain({
+      question: sug.question,
+      language: sug.language,
+      history: history(sug.lineId)
+    })
+    patchSuggestion(
+      id,
+      res.ok
+        ? { explain: { status: 'done', data: res.data } }
+        : { explain: { status: 'error', error: res.error } }
+    )
+  }, [answerLine, history, patchSuggestion])
+
+  // ---------- transcript pipeline ----------
+  /** This line plus the other person's earlier lines in the same turn (a question split by pauses). */
+  const turnText = useCallback((line: LiveLine): string => {
+    const all = linesRef.current.filter((l) => l.text)
+    const idx = all.findIndex((l) => l.id === line.id)
+    const parts = [line.text]
+    let prevTs = line.ts
+    for (let i = idx - 1; i >= 0 && parts.length < 3; i--) {
+      const l = all[i]
+      if (l.speaker !== 'them' || prevTs - l.ts > TURN_GAP_MS) break
+      if (suggestionsRef.current.some((s) => s.lineId === l.id)) break // already answered
+      parts.unshift(l.text)
+      prevTs = l.ts
+    }
+    return parts.join(' ')
+  }, [])
+
+  const processTheirLine = useCallback(
+    async (line: LiveLine) => {
+      const s = settingsRef.current
+      const translate = s.autoTranslate && !understands(s.nativeLanguage, line.language)
+      const isLive = (): boolean => statusRef.current === 'listening' || statusRef.current === 'paused'
+
+      // Fast path: obvious question → start the answer now, in parallel with translation.
+      let startedEarly = false
+      if (s.autoAnswer && isLive() && looksLikeQuestion(line.text)) {
+        createSuggestion(turnText(line), line.language || meetingLanguage(), line.id)
+        startedEarly = true
+      }
+
+      if (!translate && !s.autoAnswer) return
+      patchLine(line.id, { translating: translate })
+      const res = await window.api.analyze({
+        text: line.text,
+        language: line.language,
+        history: history(line.id)
+      })
+      if (!res.ok) {
+        patchLine(line.id, { translating: false })
+        toast(res.error)
+        return
+      }
+      const { translation, isQuestion, question } = res.data
+      patchLine(line.id, {
+        translating: false,
+        translation: translate ? translation : undefined,
+        isQuestion,
+        question
+      })
+      if (startedEarly) {
+        // Answer is already streaming; just add the question's translation to its card.
+        const sug = suggestionsRef.current.find((x) => x.lineId === line.id)
+        if (sug && translate) patchSuggestion(sug.id, { questionMeaning: translation })
+      } else if (isQuestion && settingsRef.current.autoAnswer && isLive()) {
+        createSuggestion(question || line.text, line.language || meetingLanguage(), line.id, translation)
+      }
+    },
+    [createSuggestion, history, meetingLanguage, patchLine, patchSuggestion, toast, turnText]
+  )
+
+  const onUtterance = useCallback(
+    async (speaker: Speaker, wav: ArrayBuffer) => {
+      const id = uid()
+      // Insert a placeholder now so lines stay in the order they were spoken.
+      setLines((prev) => [...prev, { id, speaker, text: '', language: '', ts: Date.now(), pending: true }])
+      const res = await window.api.transcribe({ audio: wav, speaker })
+      if (!res.ok || !res.data.text) {
+        setLines((prev) => prev.filter((l) => l.id !== id))
+        if (!res.ok) toast(res.error)
+        return
+      }
+      patchLine(id, { text: res.data.text, language: res.data.language, pending: false })
+      const line = linesRef.current.find((l) => l.id === id)
+      if (speaker === 'them' && line) void processTheirLine(line)
+    },
+    [patchLine, processTheirLine, setLines, toast]
+  )
+
+  // ---------- session control ----------
+  const stopCaptures = useCallback(async () => {
+    const caps = capturesRef.current
+    capturesRef.current = {}
+    await Promise.all(Object.values(caps).map((c) => c?.stop()))
+    levelsRef.current = { them: 0, you: 0, themSpeaking: false, youSpeaking: false }
+    setLevels(levelsRef.current)
+  }, [])
+
+  /** Returns an error message, or null when listening started. */
+  const start = useCallback(async (): Promise<string | null> => {
+    if (statusRef.current === 'starting' || statusRef.current === 'listening') return null
+    await flushSettings()
+    const state = await window.api.getState()
+    if (!state.hasApiKey) return 'NO_KEY'
+    void window.api.warmup()
+
+    setStatus('starting')
+    setLines(() => [])
+    setSuggestions(() => [])
+    setActive(-1)
+    setCompose({ status: 'idle' })
+    setSummary({ status: 'idle' })
+    answerTokens.current.clear()
+
+    const makeCapture = (speaker: Speaker, stream: MediaStream): AudioCapture =>
+      new AudioCapture(stream, {
+        onUtterance: (wav) => void onUtterance(speaker, wav),
+        onLevel: (level, speaking) => {
+          const l = levelsRef.current
+          levelsRef.current =
+            speaker === 'them'
+              ? { ...l, them: level, themSpeaking: speaking }
+              : { ...l, you: level, youSpeaking: speaking }
+        }
+      })
+
+    try {
+      const them = makeCapture('them', await getSystemAudioStream())
+      await them.start()
+      capturesRef.current.them = them
+    } catch (err) {
+      console.error(err)
+      await stopCaptures()
+      setStatus('idle')
+      return 'Meeting ki awaaz capture nahi ho saki. App restart karke dobara try karein.'
+    }
+
+    if (settingsRef.current.captureMic) {
+      try {
+        const you = makeCapture('you', await getMicStream(settingsRef.current.micDeviceId))
+        await you.start()
+        capturesRef.current.you = you
+      } catch (err) {
+        console.error(err)
+        toast('Mic nahi mila. Sirf saamne wale ki awaaz suni ja rahi hai.')
+      }
+    }
+    setStatus('listening')
+    return null
+  }, [flushSettings, onUtterance, setActive, setLines, setStatus, setSuggestions, stopCaptures, toast])
+
+  const stop = useCallback(async () => {
+    await stopCaptures()
+    setStatus(linesRef.current.length ? 'stopped' : 'idle')
+  }, [setStatus, stopCaptures])
+
+  const togglePause = useCallback(() => {
+    if (statusRef.current !== 'listening' && statusRef.current !== 'paused') return
+    const pause = statusRef.current === 'listening'
+    Object.values(capturesRef.current).forEach((c) => c?.setPaused(pause))
+    setStatus(pause ? 'paused' : 'listening')
+  }, [setStatus])
+
+  const reset = useCallback(() => {
+    setLines(() => [])
+    setSuggestions(() => [])
+    setActive(-1)
+    setCompose({ status: 'idle' })
+    setSummary({ status: 'idle' })
+    setStatus('idle')
+  }, [setActive, setLines, setStatus, setSuggestions])
+
+  // ---------- composer and summary ----------
+  const runCompose = useCallback(
+    async (input: string) => {
+      const text = input.trim()
+      if (!text) return
+      setCompose({ status: 'loading' })
+      const res = await window.api.compose({
+        input: text,
+        language: meetingLanguage(),
+        history: history(),
+        style: settingsRef.current.answerStyle
+      })
+      setCompose(res.ok ? { status: 'done', data: res.data } : { status: 'error', error: res.error })
+    },
+    [history, meetingLanguage]
+  )
+
+  const runSummary = useCallback(async () => {
+    setSummary({ status: 'loading' })
+    const all = linesRef.current
+      .filter((l) => l.text)
+      .map((l) => ({ speaker: l.speaker, text: l.text }))
+    const res = await window.api.summary({ history: all, language: meetingLanguage() })
+    setSummary(res.ok ? { status: 'done', data: res.data } : { status: 'error', error: res.error })
+  }, [meetingLanguage])
+
+  const closeSummary = useCallback(() => setSummary({ status: 'idle' }), [])
+
+  // Level meters update a few times a second instead of on every audio frame.
+  useEffect(() => {
+    if (status !== 'listening' && status !== 'paused') return
+    const timer = setInterval(() => setLevels(levelsRef.current), 150)
+    return () => clearInterval(timer)
+  }, [status])
+
+  // Release the microphone and loopback if the app is closed mid-session.
+  useEffect(() => () => void stopCaptures(), [stopCaptures])
+
+  return {
+    status,
+    lines,
+    suggestions,
+    activeIndex,
+    setActiveIndex: setActive,
+    compose,
+    summary,
+    toasts,
+    levels,
+    meetingLanguage,
+    start,
+    stop,
+    togglePause,
+    reset,
+    answerLine,
+    regenerate,
+    setLength,
+    setStyle,
+    simplify,
+    explain,
+    runCompose,
+    runSummary,
+    closeSummary,
+    dismissToast,
+    toast
+  }
+}
+
+export type Session = ReturnType<typeof useSession>

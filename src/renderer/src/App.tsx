@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PublicState, Settings } from '@shared/types'
+import { Spinner } from './components/ui'
+import { useSession } from './hooks/useSession'
+import { LiveView } from './live/LiveView'
+import { SetupView, type SetupTab } from './setup/SetupView'
+import { DEFAULT_SETTINGS } from '@shared/defaults'
+
+const EMPTY_STATE: PublicState = { settings: DEFAULT_SETTINGS, hasApiKey: false, apiKeyHint: '', keyFromEnv: false }
+
+export default function App() {
+  const [state, setState] = useState<PublicState | null>(null)
+  const [view, setView] = useState<'setup' | 'live'>('setup')
+  const [tab, setTab] = useState<SetupTab>('mode')
+  const [startError, setStartError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+
+  const pending = useRef<Settings | null>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    window.api.getState().then((s) => {
+      setState(s)
+      if (!s.hasApiKey) setTab('settings')
+    })
+  }, [])
+
+  const flushSettings = useCallback(async () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    const next = pending.current
+    pending.current = null
+    if (next) await window.api.saveSettings(next)
+  }, [])
+
+  // Update the UI at once, write to disk shortly after typing stops.
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      setState((prev) => {
+        if (!prev) return prev
+        const settings = { ...prev.settings, ...patch }
+        pending.current = settings
+        return { ...prev, settings }
+      })
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = setTimeout(() => void flushSettings(), 400)
+    },
+    [flushSettings]
+  )
+
+  const session = useSession((state ?? EMPTY_STATE).settings, updateSettings, flushSettings)
+
+  const goLive = useCallback(async (live: boolean) => {
+    setView(live ? 'live' : 'setup')
+    await window.api.setLive(live)
+  }, [])
+
+  const start = useCallback(async () => {
+    setStartError(null)
+    setStarting(true)
+    const err = await session.start()
+    setStarting(false)
+    if (err === 'NO_KEY') {
+      setTab('settings')
+      setStartError('Pehle Groq API key save karein.')
+      return
+    }
+    if (err) {
+      setStartError(err)
+      return
+    }
+    await goLive(true)
+  }, [goLive, session])
+
+  // Global hotkeys from the main process.
+  const hotkeyRef = useRef<(a: string) => void>(() => undefined)
+  hotkeyRef.current = (action: string) => {
+    if (action === 'toggle-listening') {
+      session.togglePause()
+      return
+    }
+    if (view !== 'live') return
+    if (action === 'answer') session.answerLine()
+    else if (action === 'explain') void session.explain()
+    else if (action === 'simplify') session.simplify()
+  }
+  useEffect(() => window.api.onHotkey((a) => hotkeyRef.current(a)), [])
+
+  // Save pending edits if the window closes right after typing.
+  useEffect(() => {
+    const onUnload = (): void => void flushSettings()
+    window.addEventListener('beforeunload', onUnload)
+    return () => window.removeEventListener('beforeunload', onUnload)
+  }, [flushSettings])
+
+  if (!state) {
+    return (
+      <div className="boot">
+        <Spinner />
+      </div>
+    )
+  }
+
+  if (view === 'live') {
+    return <LiveView session={session} settings={state.settings} onBack={() => void goLive(false)} />
+  }
+
+  return (
+    <SetupView
+      state={state}
+      tab={tab}
+      onTab={setTab}
+      onState={setState}
+      update={updateSettings}
+      onStart={() => void start()}
+      starting={starting}
+      error={startError}
+      hasSession={session.status === 'stopped'}
+      onResume={() => void goLive(true)}
+    />
+  )
+}
