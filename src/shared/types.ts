@@ -70,6 +70,8 @@ export interface PublicAccount {
   active: boolean
   /** Set while Groq has this account rate-limited (epoch ms). */
   limitedUntil?: number
+  /** Groq rejected this key. */
+  invalid: boolean
 }
 
 /** What the renderer sees: the API key itself never leaves the main process. */

@@ -23,7 +23,7 @@ import {
   getPublicState,
   getSettings,
   importEnvAccounts,
-  onKeyLimited,
+  onKeyFailed,
   removeAccount,
   saveSettings,
   setActiveAccount
@@ -282,8 +282,8 @@ if (!app.requestSingleInstanceLock()) {
     loadDevEnv()
     importEnvAccounts()
     // When one Groq account hits its limit, move to the next and tell the UI.
-    setLimitHandler((key, waitMs) => {
-      const next = onKeyLimited(key, waitMs)
+    setLimitHandler((key, waitMs, status) => {
+      const next = onKeyFailed(key, waitMs, status)
       // Without another account the request just waits and retries; the error, if any, says so.
       win?.webContents.send('accounts-changed', { state: getPublicState(), message: next?.message ?? '' })
       return next?.key ?? null

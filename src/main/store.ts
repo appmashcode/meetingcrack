@@ -17,6 +17,8 @@ interface StoredAccount {
   key: SecretValue
   /** Epoch ms until which Groq said this account is rate-limited. */
   limitedUntil?: number
+  /** Groq rejected the key (401): never switch to it automatically. */
+  invalid?: boolean
 }
 
 interface StoredData {
@@ -104,6 +106,7 @@ export function addAccount(label: string, key: string): boolean {
   const existing = d.accounts.find((a) => decrypt(a.key) === value)
   if (existing) {
     existing.label = name
+    delete existing.invalid
   } else {
     const account = { id: randomUUID(), label: name, key: encrypt(value) }
     d.accounts.push(account)
@@ -116,7 +119,9 @@ export function addAccount(label: string, key: string): boolean {
 export function removeAccount(id: string): void {
   const d = load()
   d.accounts = d.accounts.filter((a) => a.id !== id)
-  if (d.activeId === id) d.activeId = d.accounts.find((a) => !isLimited(a))?.id ?? d.accounts[0]?.id
+  if (d.activeId === id) {
+    d.activeId = (d.accounts.find((a) => !a.invalid && !isLimited(a)) ?? d.accounts.find((a) => !a.invalid) ?? d.accounts[0])?.id
+  }
   persist()
 }
 
@@ -125,29 +130,37 @@ export function setActiveAccount(id: string): void {
   const account = d.accounts.find((a) => a.id === id)
   if (!account) return
   d.activeId = id
-  delete account.limitedUntil // the user chose it: give it another try
+  // The user chose it: give it another try.
+  delete account.limitedUntil
+  delete account.invalid
   persist()
 }
 
 /**
- * Called when Groq rate-limits a key. Marks that account as used up and moves to the next
- * account that is not limited. Returns the new key and a message, or null when none is left.
+ * Called when Groq rejects a key: rate-limited (429) or invalid (401). Marks the account and
+ * moves to the next usable one. Returns the new key and a message, or null when none is left.
  */
-export function onKeyLimited(key: string, waitMs: number): { key: string; message: string } | null {
+export function onKeyFailed(key: string, waitMs: number, status: number): { key: string; message: string } | null {
   const d = load()
-  const limited = d.accounts.find((a) => decrypt(a.key) === key)
-  if (!limited) return null
-  limited.limitedUntil = Date.now() + Math.max(waitMs, 20_000)
+  const failed = d.accounts.find((a) => decrypt(a.key) === key)
+  if (!failed) return null
+  if (status === 401) failed.invalid = true
+  else failed.limitedUntil = Date.now() + Math.max(waitMs, 20_000)
 
-  const start = d.accounts.indexOf(limited)
-  const next = [...d.accounts.slice(start + 1), ...d.accounts.slice(0, start)].find((a) => !isLimited(a))
-  if (next) d.activeId = next.id
+  const start = d.accounts.indexOf(failed)
+  const others = [...d.accounts.slice(start + 1), ...d.accounts.slice(0, start)].filter((a) => !a.invalid)
+  const next = others.find((a) => !isLimited(a))
+  if (next) {
+    d.activeId = next.id
+  } else if (failed.invalid) {
+    // Never stay on a rejected key: fall back to the valid account whose limit ends first.
+    const soonest = others.sort((a, b) => (a.limitedUntil ?? 0) - (b.limitedUntil ?? 0))[0]
+    if (soonest) d.activeId = soonest.id
+  }
   persist()
   if (!next) return null
-  return {
-    key: decrypt(next.key),
-    message: `"${limited.label}" hit its Groq limit. Switched to "${next.label}".`
-  }
+  const why = status === 401 ? 'has an invalid key' : 'hit its Groq limit'
+  return { key: decrypt(next.key), message: `"${failed.label}" ${why}. Switched to "${next.label}".` }
 }
 
 /** Imports GROQ_API_KEY and GROQ_API_KEY_<NAME> environment variables as accounts. */
@@ -174,7 +187,8 @@ export function getPublicState(): PublicState {
       label: a.label,
       hint: k ? `${k.slice(0, 4)}…${k.slice(-4)}` : '',
       active: a.id === active?.id,
-      limitedUntil: isLimited(a) ? a.limitedUntil : undefined
+      limitedUntil: isLimited(a) ? a.limitedUntil : undefined,
+      invalid: !!a.invalid
     }
   })
   return {

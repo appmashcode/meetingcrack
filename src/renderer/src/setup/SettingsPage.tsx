@@ -54,12 +54,15 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
       {state.accounts.length > 0 ? (
         <div className="accounts">
           {state.accounts.map((a) => (
-            <div key={a.id} className={`account-row${a.active ? ' active' : ''}${a.limitedUntil ? ' limited' : ''}`}>
+            <div
+              key={a.id}
+              className={`account-row${a.active ? ' active' : ''}${a.limitedUntil || a.invalid ? ' limited' : ''}`}
+            >
               <span className="account-dot" />
               <b>{a.label}</b>
               <code>{a.hint}</code>
               <span className="account-status">
-                {a.limitedUntil ? limitText(a.limitedUntil) : a.active ? 'Active' : 'Ready'}
+                {a.invalid ? 'Invalid key' : a.limitedUntil ? limitText(a.limitedUntil) : a.active ? 'Active' : 'Ready'}
               </span>
               <span className="spacer" />
               {!a.active && (

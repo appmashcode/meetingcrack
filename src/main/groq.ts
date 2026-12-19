@@ -15,10 +15,10 @@ export class GroqError extends Error {
 }
 
 /**
- * Called when a key stays rate-limited after the short retries. Returns another key to try
+ * Called when Groq rate-limits (429) or rejects (401) a key. Returns another key to try
  * (another Groq account), or null when there is none.
  */
-type LimitHandler = (apiKey: string, waitMs: number) => string | null
+type LimitHandler = (apiKey: string, waitMs: number, status: number) => string | null
 let onLimited: LimitHandler = () => null
 
 export function setLimitHandler(handler: LimitHandler): void {
@@ -111,10 +111,10 @@ async function requestRaw(
     if (res.ok) return res
 
     const wait = retryAfterMs(res)
-    if (res.status === 429) {
-      // Another account is faster than waiting out this one's limit.
+    if (res.status === 429 || res.status === 401) {
+      // Another account is faster than waiting out a limit, and the only fix for a bad key.
       tried.add(apiKey)
-      const next = onLimited(apiKey, wait)
+      const next = onLimited(apiKey, wait, res.status)
       if (next && !tried.has(next)) {
         apiKey = next
         attempt = -1
