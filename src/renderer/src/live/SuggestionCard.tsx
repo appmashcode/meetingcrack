@@ -1,8 +1,14 @@
 import type { PronunciationTip } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
-import { Segmented, Spinner } from '../components/ui'
-import { LENGTH_OPTIONS, STYLE_OPTIONS } from '../lib/options'
+import { Spinner } from '../components/ui'
+import { STYLE_OPTIONS } from '../lib/options'
+
+const LENGTHS = [
+  { value: 'short', label: 'S', title: 'Short' },
+  { value: 'medium', label: 'M', title: 'Medium' },
+  { value: 'long', label: 'L', title: 'Long' }
+] as const
 
 export function Pronunciation({ tips }: { tips: PronunciationTip[] }) {
   if (!tips.length) return null
@@ -26,19 +32,17 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
     const listening = session.status === 'listening'
     return (
       <section className="suggestion empty">
-        <div className="sug-head">
-          <span className="sug-title">
-            <Icon name="sparkle" size={16} /> Suggested Answer
-          </span>
-        </div>
+        <span className="empty-icon">
+          <Icon name="sparkle" size={22} />
+        </span>
+        <p className="empty-title">{listening ? 'Sun raha hoon…' : 'Listening band hai'}</p>
         <p className="empty-text">
-          {listening
-            ? 'Jab aap se koi sawal poocha jayega, jawab yahan aa jayega.'
-            : 'Listening band hai.'}
+          {listening ? 'Sawal poocha jayega to jawab yahan foran aa jayega.' : 'Setup par ja kar dobara shuru karein.'}
         </p>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => session.answerLine()}>
-          <Icon name="sparkle" size={14} /> Last baat ka jawab banao
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => session.answerLine()}>
+          <Icon name="sparkle" size={14} /> Abhi jawab banao
         </button>
+        <span className="kbd-hint">Ctrl + Shift + Space</span>
       </section>
     )
   }
@@ -48,11 +52,11 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
 
   return (
     <section className="suggestion">
-      <div className="sug-head">
-        <span className="sug-title">
-          <Icon name="sparkle" size={16} /> Suggested Answer
-          {sug.language && sug.language !== 'English' && <span className="lang-badge">{sug.language}</span>}
-        </span>
+      <div className="sug-q">
+        <div className="q-body">
+          <p className="q-text">{sug.question}</p>
+          {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
+        </div>
         {suggestions.length > 1 && (
           <span className="sug-nav">
             <button
@@ -60,9 +64,9 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               className="icon-btn"
               disabled={activeIndex <= 0}
               onClick={() => session.setActiveIndex(activeIndex - 1)}
-              title="Pichla"
+              title="Pichla sawal"
             >
-              <Icon name="left" size={16} />
+              <Icon name="left" size={15} />
             </button>
             <span className="muted small">
               {activeIndex + 1}/{suggestions.length}
@@ -72,30 +76,22 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               className="icon-btn"
               disabled={activeIndex >= suggestions.length - 1}
               onClick={() => session.setActiveIndex(activeIndex + 1)}
-              title="Agla"
+              title="Agla sawal"
             >
-              <Icon name="right" size={16} />
+              <Icon name="right" size={15} />
             </button>
           </span>
         )}
       </div>
 
-      <div className="question">
-        <span className="q-label">Q</span>
-        <div>
-          <p>{sug.question}</p>
-          {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
-        </div>
-      </div>
-
-      <div className={`answer-box ${loading ? 'loading' : ''}`}>
+      <div className={`answer ${loading ? 'loading' : ''}`}>
         {loading && !result && (
-          <div className="filler">
+          <p className="filler">
             <Spinner small />
             <span>
               Shuru karein: <b>“{sug.filler}”</b>
             </span>
-          </div>
+          </p>
         )}
         {result && (
           <>
@@ -103,8 +99,8 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               {result.answer}
               {loading && <span className="caret" />}
             </p>
-            {result.meaning && <p className="meaning">{result.meaning}</p>}
-            {sug.extrasLoading && <p className="meaning pending">Matlab aa raha hai…</p>}
+            {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
+            {sug.extrasLoading && <p className="meaning pending">matlab aa raha hai…</p>}
             <Pronunciation tips={result.pronunciation} />
           </>
         )}
@@ -116,49 +112,6 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
             </button>
           </div>
         )}
-      </div>
-
-      <div className="controls">
-        <Segmented size="sm" value={sug.length} options={LENGTH_OPTIONS} onChange={session.setLength} />
-        <select
-          className="style-select"
-          value={sug.style}
-          onChange={(e) => session.setStyle(e.target.value as typeof sug.style)}
-          title="Answer style"
-        >
-          {STYLE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <span className="spacer" />
-        <button
-          type="button"
-          className="icon-btn"
-          title="Copy"
-          disabled={!result}
-          onClick={() => result && onCopy(result.answer)}
-        >
-          <Icon name="copy" size={16} />
-        </button>
-        <button type="button" className="icon-btn" title="Naya jawab" disabled={loading} onClick={() => session.regenerate({ simplify: false })}>
-          <Icon name="refresh" size={16} />
-        </button>
-      </div>
-
-      <div className="action-row">
-        <button type="button" className={`action ${sug.simplify ? 'active' : ''}`} onClick={session.simplify} disabled={loading}>
-          <Icon name="sparkle" size={15} /> Simplify
-        </button>
-        <button
-          type="button"
-          className="action"
-          onClick={() => void session.explain()}
-          disabled={sug.explain?.status === 'loading'}
-        >
-          <Icon name="chat" size={15} /> Explain Question
-        </button>
       </div>
 
       {sug.explain && (
@@ -190,6 +143,81 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
           )}
         </div>
       )}
+
+      <div className="answer-bar">
+        <div className="len" role="radiogroup" aria-label="Answer length">
+          {LENGTHS.map((l) => (
+            <button
+              key={l.value}
+              type="button"
+              role="radio"
+              aria-checked={sug.length === l.value}
+              className={sug.length === l.value ? 'active' : ''}
+              title={l.title}
+              onClick={() => session.setLength(l.value)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+        <select
+          className="style-select"
+          value={sug.style}
+          onChange={(e) => session.setStyle(e.target.value as typeof sug.style)}
+          title="Answer style"
+        >
+          {STYLE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <span className="spacer" />
+        <button
+          type="button"
+          className={`icon-btn ${sug.simplify ? 'on' : ''}`}
+          title="Aasaan banao (Ctrl+Shift+S)"
+          onClick={session.simplify}
+          disabled={loading}
+        >
+          <Icon name="feather" size={16} />
+        </button>
+        <button
+          type="button"
+          className={`icon-btn ${sug.explain ? 'on' : ''}`}
+          title="Sawal samjhao (Ctrl+Shift+E)"
+          onClick={() => void session.explain()}
+          disabled={sug.explain?.status === 'loading'}
+        >
+          <Icon name="help" size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="Naya jawab"
+          disabled={loading}
+          onClick={() => session.regenerate({ simplify: false })}
+        >
+          <Icon name="refresh" size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="Copy"
+          disabled={!result}
+          onClick={() => result && onCopy(result.answer)}
+        >
+          <Icon name="copy" size={16} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-xs"
+          title="Saamne wale ki last baat ka jawab (Ctrl+Shift+Space)"
+          onClick={() => session.answerLine()}
+        >
+          <Icon name="sparkle" size={13} /> Answer
+        </button>
+      </div>
     </section>
   )
 }

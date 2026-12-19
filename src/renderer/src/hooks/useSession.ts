@@ -60,7 +60,7 @@ const HISTORY_LINES = 30
 const TURN_GAP_MS = 6000
 
 const QUESTION_START =
-  /^(so,?\s+|and\s+|okay,?\s+|ok,?\s+)?(what|why|how|when|where|who|whom|whose|which|can you|could you|would you|will you|do you|did you|does|are you|were you|have you|has|is there|is it|tell me|walk me|explain|describe|share|give me|talk about)\b/
+  /^((so|and|okay|ok|alright|right|well|now|great|cool|nice|perfect|thanks|thank you),?\s+)*(what|why|how|when|where|who|whom|whose|which|can you|could you|would you|will you|do you|did you|does|are you|were you|have you|has|had you|is there|is it|are there|should|tell me|tell us|walk me|walk us|explain|describe|share|give me|give us|talk about|let'?s talk|i'?d like to (know|hear)|i want to (know|hear)|i'?m curious|any questions|what about|how about)\b/
 
 /**
  * Instant local check so an answer can start right after transcription,
@@ -151,6 +151,9 @@ export function useSession(
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 7000)
   }, [])
 
+  // Tell the user when a used-up Groq account was swapped for another.
+  useEffect(() => window.api.onAccountsChanged((d) => d.message && toast(d.message)), [toast])
+
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
@@ -189,6 +192,9 @@ export function useSession(
       const sug = suggestionsRef.current.find((s) => s.id === id)
       if (!sug) return
       const token = uid()
+      // Stop the answer this one replaces, so it stops using the Groq limit.
+      const previous = answerTokens.current.get(id)
+      if (previous && streamOwners.current.has(previous)) void window.api.cancelAnswer(previous)
       answerTokens.current.set(id, token)
       streamOwners.current.set(token, id)
       patchSuggestion(id, { status: 'loading', error: undefined, result: undefined, extrasLoading: false })
@@ -551,6 +557,33 @@ export function useSession(
     const timer = setInterval(() => setLevels(levelsRef.current), 150)
     return () => clearInterval(timer)
   }, [status])
+
+  // Dev only: fills the live view with a sample conversation to check the layout.
+  useEffect(() => {
+    if (!import.meta.env.DEV && import.meta.env.VITE_DEMO !== '1') return
+    ;(window as unknown as { __demo?: () => void }).__demo = () => {
+      const now = Date.now()
+      setLines(() => [
+        { id: 'l1', speaker: 'them', text: 'Hi, thanks for joining. Can you hear me okay?', language: 'English', ts: now - 40000, translation: 'Salam, aane ka shukriya. Kya aap ko meri awaaz theek aa rahi hai?' },
+        { id: 'l2', speaker: 'you', text: 'Yes, I can hear you clearly. Thank you for having me.', language: 'English', ts: now - 35000 },
+        { id: 'l3', speaker: 'them', text: 'Great. So tell me about a challenging project you worked on recently and how you handled it?', language: 'English', ts: now - 20000, isQuestion: true, question: 'Tell me about a challenging project you worked on recently and how you handled it?', translation: 'Haal hi mein kisi mushkil project ke baare mein batayein aur aap ne use kaise handle kiya?' }
+      ])
+      setSuggestions(() => [
+        {
+          id: 's1', lineId: 'l3', question: 'Tell me about a challenging project you worked on recently and how you handled it?',
+          questionMeaning: 'Haal hi mein kisi mushkil project ke baare mein batayein aur aap ne use kaise handle kiya?',
+          language: 'English', length: 'medium', style: 'simple', simplify: false, filler: "That's a great question.", status: 'done',
+          result: {
+            answer: 'Sure. Last year I built a delivery tracking app in React Native that had to work offline. The hard part was syncing data when the connection came back. I added a local queue and conflict checks, and crashes went down by about 40 percent.',
+            meaning: 'Zaroor. Pichle saal maine React Native mein delivery tracking app banayi jo offline bhi chalti thi. Mushkil hissa connection wapas aane par data sync karna tha. Maine local queue aur conflict checks lagaye, aur crashes taqreeban 40 percent kam ho gaye.',
+            pronunciation: [{ word: 'conflict', say: 'KON-flikt' }, { word: 'queue', say: 'kyoo' }]
+          }
+        }
+      ])
+      setActive(0)
+      setStatus('listening')
+    }
+  }, [setActive, setLines, setStatus, setSuggestions])
 
   // Release the microphone and loopback if the app is closed mid-session.
   useEffect(() => () => void stopCaptures(), [stopCaptures])

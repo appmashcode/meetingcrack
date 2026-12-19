@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sttModel: 'whisper-large-v3-turbo',
   fastModel: 'llama-3.1-8b-instant',
   smartModel: 'llama-3.3-70b-versatile',
+  turboAnswers: false,
   overlayPosition: 'right',
   overlayOpacity: 1,
   hideFromScreenShare: true,

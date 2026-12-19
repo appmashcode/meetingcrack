@@ -5,3 +5,6 @@ dist/
 .env
 *.log
 *.tsbuildinfo
+
+.env.local
+.env.*.local

@@ -4,13 +4,21 @@ import type { Api } from './index.d'
 const api: Api = {
   getState: () => ipcRenderer.invoke('state:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
-  setApiKey: (key) => ipcRenderer.invoke('key:set', key),
+  addAccount: (label, key) => ipcRenderer.invoke('account:add', label, key),
+  removeAccount: (id) => ipcRenderer.invoke('account:remove', id),
+  activateAccount: (id) => ipcRenderer.invoke('account:activate', id),
+  onAccountsChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof cb>[0]): void => cb(d)
+    ipcRenderer.on('accounts-changed', listener)
+    return () => ipcRenderer.removeListener('accounts-changed', listener)
+  },
   testApiKey: (key) => ipcRenderer.invoke('key:test', key),
   importFile: () => ipcRenderer.invoke('file:import'),
 
   transcribe: (req) => ipcRenderer.invoke('ai:transcribe', req),
   analyze: (req) => ipcRenderer.invoke('ai:analyze', req),
   answer: (req) => ipcRenderer.invoke('ai:answer', req),
+  cancelAnswer: (streamId) => ipcRenderer.invoke('ai:cancel', streamId),
   answerExtras: (req) => ipcRenderer.invoke('ai:extras', req),
   warmup: () => ipcRenderer.invoke('ai:warmup'),
   onAnswerDelta: (cb) => {

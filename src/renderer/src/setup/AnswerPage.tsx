@@ -58,6 +58,12 @@ export function AnswerPage({
 
       <Card title="Automatic" icon={<Icon name="sparkle" />}>
         <Toggle
+          label="⚡ Turbo jawab"
+          hint="Jawab sab se tez model se banega: bohat jaldi aata hai, thora kam polished. Mushkil interview mein band rakhein."
+          checked={settings.turboAnswers}
+          onChange={(v) => update({ turboAnswers: v })}
+        />
+        <Toggle
           label="Har baat ka translation dikhao"
           hint="Saamne wala jo bhi bole, uske neeche aap ki language mein matlab."
           checked={settings.autoTranslate}

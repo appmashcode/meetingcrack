@@ -53,6 +53,8 @@ export interface Settings {
   sttModel: string
   fastModel: string
   smartModel: string
+  /** Write answers with the fast model: noticeably quicker, a little less polished. */
+  turboAnswers: boolean
   overlayPosition: OverlayPosition
   overlayOpacity: number
   hideFromScreenShare: boolean
@@ -60,12 +62,22 @@ export interface Settings {
   contexts: MeetingContexts
 }
 
+/** A Groq account as the renderer sees it: only a hint of the key, never the key. */
+export interface PublicAccount {
+  id: string
+  label: string
+  hint: string
+  active: boolean
+  /** Set while Groq has this account rate-limited (epoch ms). */
+  limitedUntil?: number
+}
+
 /** What the renderer sees: the API key itself never leaves the main process. */
 export interface PublicState {
   settings: Settings
   hasApiKey: boolean
   apiKeyHint: string
-  keyFromEnv: boolean
+  accounts: PublicAccount[]
 }
 
 export interface TranscriptLine {

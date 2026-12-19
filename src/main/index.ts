@@ -10,16 +10,46 @@ import {
   shell,
   type Rectangle
 } from 'electron'
+import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import type { AnswerRequest, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
 import { importTextFile } from './files'
-import { testKey } from './groq'
-import { getApiKey, getPublicState, getSettings, saveSettings, setApiKey } from './store'
+import { setLimitHandler, testKey } from './groq'
+import {
+  addAccount,
+  getApiKey,
+  getPublicState,
+  getSettings,
+  importEnvAccounts,
+  onKeyLimited,
+  removeAccount,
+  saveSettings,
+  setActiveAccount
+} from './store'
 
 let win: BrowserWindow | null = null
 let setupBounds: Rectangle | null = null
 let isLive = false
+let warmTimer: ReturnType<typeof setInterval> | null = null
+/** Answer streams that can still be cancelled, by stream id. */
+const answerStreams = new Map<string, AbortController>()
+
+/**
+ * In development, reads GROQ_API_KEY / GROQ_API_KEY_<NAME> lines from .env.local in the
+ * project folder (gitignored) so they are imported as accounts.
+ */
+function loadDevEnv(): void {
+  if (app.isPackaged) return
+  const path = join(app.getAppPath(), '.env.local')
+  if (!existsSync(path)) return
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line)
+    if (m && !line.trim().startsWith('#') && !process.env[m[1]]) {
+      process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '')
+    }
+  }
+}
 
 const SETUP_SIZE = { width: 1120, height: 760 }
 
@@ -47,7 +77,12 @@ function setLive(live: boolean): void {
   if (!win) return
   isLive = live
   const s = getSettings()
+  if (warmTimer) clearInterval(warmTimer)
+  warmTimer = null
   if (live) {
+    // Keep the connection to Groq open during the meeting so answers never wait for a handshake.
+    ai.warmup()
+    warmTimer = setInterval(() => ai.warmup(), 45_000)
     registerHotkeys()
     setupBounds = win.getBounds()
     win.setMinimumSize(360, 300)
@@ -159,8 +194,16 @@ function registerIpc(): void {
     applyWindowSettings(saveSettings(next))
     return getPublicState()
   })
-  ipcMain.handle('key:set', (_e, key: string) => {
-    setApiKey(String(key ?? ''))
+  ipcMain.handle('account:add', (_e, label: string, key: string) => {
+    addAccount(String(label ?? ''), String(key ?? ''))
+    return getPublicState()
+  })
+  ipcMain.handle('account:remove', (_e, id: string) => {
+    removeAccount(String(id))
+    return getPublicState()
+  })
+  ipcMain.handle('account:activate', (_e, id: string) => {
+    setActiveAccount(String(id))
     return getPublicState()
   })
   ipcMain.handle('key:test', async (_e, key?: string) => {
@@ -175,11 +218,22 @@ function registerIpc(): void {
 
   ipcMain.handle('ai:transcribe', (_e, req) => ai.transcribe(req))
   ipcMain.handle('ai:analyze', (_e, req) => ai.analyze(req))
-  ipcMain.handle('ai:answer', (e, req: AnswerRequest) =>
-    ai.answer(req, (text) => {
-      if (!e.sender.isDestroyed()) e.sender.send('answer-delta', { streamId: req.streamId, text })
-    })
-  )
+  ipcMain.handle('ai:answer', async (e, req: AnswerRequest) => {
+    const ctrl = new AbortController()
+    answerStreams.set(req.streamId, ctrl)
+    try {
+      return await ai.answer(
+        req,
+        (text) => {
+          if (!e.sender.isDestroyed()) e.sender.send('answer-delta', { streamId: req.streamId, text })
+        },
+        ctrl.signal
+      )
+    } finally {
+      answerStreams.delete(req.streamId)
+    }
+  })
+  ipcMain.handle('ai:cancel', (_e, streamId: string) => answerStreams.get(String(streamId))?.abort())
   ipcMain.handle('ai:extras', (_e, req) => ai.answerExtras(req))
   ipcMain.handle('ai:warmup', () => ai.warmup())
   ipcMain.handle('ai:explain', (_e, req) => ai.explain(req))
@@ -207,6 +261,15 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.breaklanguagebarrier.copilot')
+    loadDevEnv()
+    importEnvAccounts()
+    // When one Groq account hits its limit, move to the next and tell the UI.
+    setLimitHandler((key, waitMs) => {
+      const next = onKeyLimited(key, waitMs)
+      // Without another account the request just waits and retries; the error, if any, says so.
+      win?.webContents.send('accounts-changed', { state: getPublicState(), message: next?.message ?? '' })
+      return next?.key ?? null
+    })
     setupMediaPermissions()
     registerIpc()
     createWindow()

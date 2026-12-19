@@ -127,7 +127,8 @@ export function analyze(req: AnalyzeRequest): Promise<ApiResult<AnalyzeResult>> 
 /** Streams the answer text; each piece goes to onDelta as soon as Groq sends it. */
 export function answer(
   req: AnswerRequest,
-  onDelta: (text: string) => void
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
 ): Promise<ApiResult<{ answer: string }>> {
   return wrap(async () => {
     const s = getSettings()
@@ -142,13 +143,13 @@ export function answer(
     )
     const text = await chatStream(
       getApiKey(),
-      s.smartModel,
+      s.turboAnswers ? s.fastModel : s.smartModel,
       [
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
       onDelta,
-      { temperature: 0.5, maxTokens: 600 }
+      { temperature: 0.5, maxTokens: 600, signal }
     )
     const clean = text.trim().replace(/^["“]|["”]$/g, '').trim()
     if (!clean) throw new Error('AI ne khaali jawab diya. Dobara try karein.')

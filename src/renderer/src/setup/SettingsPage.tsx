@@ -7,58 +7,84 @@ import { Card, Field, Segmented, Spinner, Toggle } from '../components/ui'
 
 const GROQ_KEYS_URL = 'https://console.groq.com/keys'
 
+function limitText(until: number): string {
+  const mins = Math.max(1, Math.round((until - Date.now()) / 60000))
+  return mins >= 60 ? `limit khatam, ~${Math.round(mins / 60)} ghante mein wapas` : `limit khatam, ~${mins} min mein wapas`
+}
+
 function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
+  const [label, setLabel] = useState('')
   const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
 
   const save = async (): Promise<void> => {
     const value = key.trim()
     if (!value) return
-    setBusy(true)
+    setBusy('add')
     setMsg(null)
     const test = await window.api.testApiKey(value)
     if (!test.ok) {
-      setBusy(false)
+      setBusy(null)
       setMsg({ text: test.error, ok: false })
       return
     }
-    onState(await window.api.setApiKey(value))
+    onState(await window.api.addAccount(label, value))
     setKey('')
-    setBusy(false)
-    setMsg({ text: 'Key save ho gayi aur kaam kar rahi hai ✓', ok: true })
+    setLabel('')
+    setBusy(null)
+    setMsg({ text: 'Account add ho gaya aur key kaam kar rahi hai ✓', ok: true })
   }
 
-  const test = async (): Promise<void> => {
-    setBusy(true)
+  const test = async (id: string): Promise<void> => {
+    setBusy(id)
+    // Testing uses the active key, so switch to this account first.
+    onState(await window.api.activateAccount(id))
     const res = await window.api.testApiKey()
-    setBusy(false)
+    setBusy(null)
     setMsg(res.ok ? { text: 'Key kaam kar rahi hai ✓', ok: true } : { text: res.error, ok: false })
   }
 
-  const remove = async (): Promise<void> => {
-    onState(await window.api.setApiKey(''))
-    setMsg({ text: 'Key hata di gayi.', ok: true })
-  }
-
   return (
-    <Card title="Groq API Key (free)" icon={<Icon name="key" />} subtitle="Key aap ke computer par encrypted save hoti hai. Kisi ko share na karein.">
-      {state.hasApiKey ? (
-        <div className="key-status ok">
-          <Icon name="check" size={16} />
-          <span>
-            Key saved: <code>{state.apiKeyHint}</code>
-            {state.keyFromEnv && <span className="muted"> (GROQ_API_KEY environment variable se)</span>}
-          </span>
-          <span className="spacer" />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={test} disabled={busy}>
-            {busy ? <Spinner small /> : 'Test'}
-          </button>
-          {!state.keyFromEnv && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={remove} disabled={busy}>
-              Remove
-            </button>
-          )}
+    <Card
+      title="Groq Accounts (free)"
+      icon={<Icon name="key" />}
+      subtitle="Kai accounts add kar sakte hain. Ek ki limit khatam ho to app khud agle account par chali jati hai. Keys encrypted save hoti hain."
+    >
+      {state.accounts.length > 0 ? (
+        <div className="accounts">
+          {state.accounts.map((a) => (
+            <div key={a.id} className={`account-row${a.active ? ' active' : ''}${a.limitedUntil ? ' limited' : ''}`}>
+              <span className="account-dot" />
+              <b>{a.label}</b>
+              <code>{a.hint}</code>
+              <span className="account-status">
+                {a.limitedUntil ? limitText(a.limitedUntil) : a.active ? 'Active' : 'Ready'}
+              </span>
+              <span className="spacer" />
+              {!a.active && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={!!busy}
+                  onClick={async () => onState(await window.api.activateAccount(a.id))}
+                >
+                  Use
+                </button>
+              )}
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void test(a.id)} disabled={!!busy}>
+                {busy === a.id ? <Spinner small /> : 'Test'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!!busy}
+                onClick={async () => onState(await window.api.removeAccount(a.id))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
         </div>
       ) : (
         <ol className="steps">
@@ -79,16 +105,23 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
 
       <div className="key-input">
         <input
+          className="account-label"
+          value={label}
+          placeholder="Naam (e.g. Abdullah)"
+          onChange={(e) => setLabel(e.target.value)}
+          spellCheck={false}
+        />
+        <input
           type="password"
           value={key}
-          placeholder={state.hasApiKey ? 'Nayi key se badalna ho to yahan paste karein' : 'gsk_...'}
+          placeholder="gsk_..."
           onChange={(e) => setKey(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && save()}
           autoComplete="off"
           spellCheck={false}
         />
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !key.trim()}>
-          {busy ? <Spinner small /> : 'Save & Test'}
+        <button type="button" className="btn btn-primary" onClick={save} disabled={!!busy || !key.trim()}>
+          {busy === 'add' ? <Spinner small /> : 'Add & Test'}
         </button>
       </div>
       {msg && <p className={`msg ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</p>}

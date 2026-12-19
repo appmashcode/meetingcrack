@@ -9,7 +9,7 @@ export interface SegmenterOptions {
 
 const FRAME_MS = 100
 const START_FRAMES = 2 // 200 ms of voice before a segment starts
-const END_SILENCE_MS = 600 // pause that ends a sentence
+const END_SILENCE_MS = 500 // pause that ends a sentence (lower = faster answers, but may cut mid-sentence)
 const SOFT_CUT_AFTER_MS = 12_000 // after this, a shorter pause is enough to cut
 const SOFT_SILENCE_MS = 350
 const MAX_SEGMENT_MS = 25_000

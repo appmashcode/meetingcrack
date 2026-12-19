@@ -6,7 +6,7 @@ import { LiveView } from './live/LiveView'
 import { SetupView, type SetupTab } from './setup/SetupView'
 import { DEFAULT_SETTINGS } from '@shared/defaults'
 
-const EMPTY_STATE: PublicState = { settings: DEFAULT_SETTINGS, hasApiKey: false, apiKeyHint: '', keyFromEnv: false }
+const EMPTY_STATE: PublicState = { settings: DEFAULT_SETTINGS, hasApiKey: false, apiKeyHint: '', accounts: [] }
 
 export default function App() {
   const [state, setState] = useState<PublicState | null>(null)
@@ -47,6 +47,9 @@ export default function App() {
     },
     [flushSettings]
   )
+
+  // The main process switched Groq accounts after a rate limit.
+  useEffect(() => window.api.onAccountsChanged((d) => setState(d.state)), [])
 
   const session = useSession((state ?? EMPTY_STATE).settings, updateSettings, flushSettings)
 
