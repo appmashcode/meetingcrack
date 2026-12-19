@@ -18,6 +18,11 @@ export default function App() {
   const pending = useRef<Settings | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Windows 11: the page is translucent so the acrylic material behind the window shows through.
+  useEffect(() => {
+    void window.api.windowInfo().then((i) => document.documentElement.classList.toggle('material', i.material))
+  }, [])
+
   useEffect(() => {
     window.api.getState().then((s) => {
       setState(s)

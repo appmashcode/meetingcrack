@@ -1,26 +1,40 @@
 :root {
-  --bg: #070d1f;
-  --bg-2: #0b1430;
-  --panel: #0f1a3a;
-  --panel-2: #13214a;
-  --border: #1f2f5e;
-  --border-strong: #2c4185;
-  --text: #e8eeff;
-  --muted: #8ea0cc;
-  --accent: #3b82f6;
-  --accent-2: #22d3ee;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --ok: #22c55e;
-  --warn: #f59e0b;
-  --danger: #ef4444;
-  --meaning: #9fd8ff;
-  --radius: 12px;
-  --radius-sm: 8px;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  /* Windows 11 Fluent, light. Layers are translucent so the acrylic window material shows through. */
+  --window: #f3f3f3;
+  --bg: rgba(255, 255, 255, 0.5);
+  --bg-2: rgba(255, 255, 255, 0.7);
+  --panel: rgba(255, 255, 255, 0.78);
+  --panel-2: rgba(0, 0, 0, 0.04);
+  --hover: rgba(0, 0, 0, 0.05);
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --text: #1b1b1b;
+  --muted: #5f5f5f;
+  --faint: #8a8a8a;
+  --accent: #005fb8;
+  --accent-hover: #196ebf;
+  --accent-2: #0067c0;
+  --accent-soft: rgba(0, 95, 184, 0.1);
+  --ok: #0f7b0f;
+  --warn: #9d5d00;
+  --danger: #c42b1c;
+  --meaning: #0e5aa7;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.14);
+  --radius: 8px;
+  --radius-sm: 5px;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   color: var(--text);
-  background: var(--bg);
+  background: var(--window);
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* Windows 11: let the acrylic material behind the window show through. */
+html.material,
+html.material body,
+html.material #root {
+  background: rgba(243, 243, 243, 0.42);
 }
 
 * {
@@ -33,7 +47,7 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--window);
 }
 
 button,
@@ -91,7 +105,7 @@ input[type='range'] {
 }
 
 ::placeholder {
-  color: #5a6b98;
+  color: var(--faint);
 }
 
 ::-webkit-scrollbar {
@@ -99,7 +113,7 @@ input[type='range'] {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #22346a;
+  background: rgba(0, 0, 0, 0.22);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: padding-box;
@@ -155,7 +169,7 @@ p {
   align-items: center;
   height: 44px;
   padding-left: 14px;
-  background: linear-gradient(90deg, #0b1533, #0a1229);
+  background: transparent;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -238,7 +252,7 @@ p {
   color: white;
 }
 .btn-primary:hover:not(:disabled) {
-  background: #2f6fe0;
+  background: var(--accent-hover);
 }
 .btn-ghost {
   border: 1px solid var(--border);
@@ -251,7 +265,7 @@ p {
 .btn-danger {
   background: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
+  color: var(--danger);
 }
 .btn-danger:hover {
   background: rgba(239, 68, 68, 0.25);
@@ -352,7 +366,7 @@ p {
   width: 40px;
   height: 22px;
   border-radius: 999px;
-  background: #24345f;
+  background: rgba(0, 0, 0, 0.22);
   position: relative;
   flex-shrink: 0;
   transition: background 0.15s;
@@ -417,14 +431,14 @@ p {
   color: var(--ok);
 }
 .msg.err {
-  color: #fca5a5;
+  color: var(--danger);
 }
 
 .spinner {
   display: inline-block;
   width: 20px;
   height: 20px;
-  border: 2.5px solid rgba(255, 255, 255, 0.2);
+  border: 2.5px solid rgba(0, 0, 0, 0.1);
   border-top-color: var(--accent-2);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -545,7 +559,7 @@ p {
   border-radius: var(--radius-sm);
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #fcd34d;
+  color: var(--warn);
   font-size: 12px;
   font-weight: 600;
   text-align: left;
@@ -557,7 +571,7 @@ p {
   gap: 10px;
   padding: 18px 10px 16px;
   border-radius: var(--radius);
-  background: linear-gradient(160deg, #13235a, #0c1638);
+  background: var(--panel);
   border: 1px solid var(--border-strong);
   font-weight: 700;
   font-size: 15px;
@@ -565,7 +579,7 @@ p {
 }
 .start-button:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 8px 30px rgba(34, 211, 238, 0.18);
+  box-shadow: var(--shadow-lg);
 }
 .start-ring {
   display: grid;
@@ -573,8 +587,8 @@ p {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: radial-gradient(circle, #2563eb 0%, #1d4ed8 60%);
-  box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.25), 0 0 24px rgba(34, 211, 238, 0.45);
+  background: var(--accent);
+  box-shadow: 0 0 0 6px rgba(0, 95, 184, 0.14);
   color: white;
 }
 
@@ -617,7 +631,7 @@ p {
 }
 .mode-card.active {
   border-color: var(--accent);
-  background: linear-gradient(160deg, rgba(59, 130, 246, 0.18), var(--panel) 70%);
+  background: var(--panel);
 }
 .mode-icon {
   display: grid;
@@ -659,7 +673,7 @@ p {
 .key-status.ok {
   background: rgba(34, 197, 94, 0.1);
   border: 1px solid rgba(34, 197, 94, 0.3);
-  color: #86efac;
+  color: var(--ok);
 }
 .key-status .btn {
   color: var(--text);
@@ -704,20 +718,20 @@ p {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #64748b;
+  background: #9e9e9e;
 }
 .account-row.active .account-dot {
-  background: #22c55e;
+  background: var(--ok);
 }
 .account-row.limited .account-dot {
-  background: #ef4444;
+  background: var(--danger);
 }
 .account-status {
   font-size: 12px;
   opacity: 0.75;
 }
 .account-row.limited .account-status {
-  color: #fca5a5;
+  color: var(--danger);
   opacity: 1;
 }
 
@@ -829,7 +843,7 @@ p {
   width: 3px;
   height: 14px;
   border-radius: 2px;
-  background: #2a3a6b;
+  background: rgba(0, 0, 0, 0.16);
   transform-origin: center;
   transition: transform 0.12s, background 0.2s;
 }
@@ -843,15 +857,15 @@ p {
   margin-right: 4px;
 }
 .icon-btn.danger {
-  color: #fca5a5;
+  color: var(--danger);
 }
 .icon-btn.danger:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.18);
-  color: #fecaca;
+  color: var(--danger);
 }
 .icon-btn.on {
   color: var(--accent-2);
-  background: rgba(34, 211, 238, 0.12);
+  background: rgba(0, 95, 184, 0.12);
 }
 
 .toasts {
@@ -871,9 +885,9 @@ p {
   text-align: center;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(20, 31, 64, 0.96);
+  background: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
   font-size: 12.5px;
   animation: toast-in 0.18s ease-out;
 }
@@ -1015,7 +1029,7 @@ p {
 }
 .kbd-hint {
   font-size: 11px;
-  color: #5a6b98;
+  color: var(--faint);
   margin-top: 2px;
 }
 
@@ -1033,7 +1047,7 @@ p {
 }
 .q-text {
   font-size: 13px;
-  color: #c3cdee;
+  color: #3b3b3b;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1056,7 +1070,7 @@ p {
 .meaning.block {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(34, 211, 238, 0.07);
+  background: rgba(0, 95, 184, 0.07);
   margin-top: 10px;
 }
 .meaning.pending {
@@ -1074,7 +1088,7 @@ p {
   font-size: 19px;
   line-height: 1.6;
   font-weight: 500;
-  color: #ffffff;
+  color: var(--text);
   user-select: text;
   letter-spacing: 0.005em;
 }
@@ -1105,10 +1119,10 @@ p {
   align-items: center;
   gap: 10px;
   font-size: 16px;
-  color: #c3cdee;
+  color: #3b3b3b;
 }
 .filler b {
-  color: #fff;
+  color: var(--text);
   font-weight: 600;
 }
 .answer .msg.err {
@@ -1182,8 +1196,8 @@ p {
   margin: 0 12px 10px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(34, 211, 238, 0.07);
-  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: rgba(0, 95, 184, 0.07);
+  border: 1px solid rgba(0, 95, 184, 0.25);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1238,10 +1252,10 @@ p {
   color: var(--accent-2);
 }
 .line.you .speaker {
-  color: #93b4ff;
+  color: #5b5fc7;
 }
 .line.you .line-text {
-  color: #b9c6ec;
+  color: #3b3b3b;
 }
 .lang,
 .q-tag {
@@ -1252,7 +1266,7 @@ p {
   color: var(--muted);
 }
 .q-tag {
-  background: rgba(34, 211, 238, 0.15);
+  background: rgba(0, 95, 184, 0.15);
   color: var(--accent-2);
 }
 .line-text {
@@ -1348,7 +1362,7 @@ p {
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(3, 7, 18, 0.7);
+  background: rgba(0, 0, 0, 0.25);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1363,7 +1377,7 @@ p {
   background: var(--panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
 }
 .modal-head {
   display: flex;
@@ -1394,4 +1408,297 @@ p {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* ================= Windows 11 (Fluent) refinements ================= */
+select option {
+  background: #ffffff;
+  color: var(--text);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.22);
+  border: 4px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.38);
+  background-clip: padding-box;
+}
+
+/* Text boxes: white field with the darker bottom edge, accent underline on focus. */
+input,
+textarea,
+select {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-bottom-color: rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+}
+input:hover,
+textarea:hover,
+select:hover {
+  background: rgba(249, 249, 249, 0.95);
+}
+input:focus,
+textarea:focus,
+select:focus {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.07);
+  border-bottom-color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+input[type='range'] {
+  box-shadow: none;
+}
+
+/* Title bar and caption buttons */
+.titlebar {
+  height: 40px;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+}
+.titlebar.compact {
+  height: 36px;
+}
+.window-buttons button {
+  width: 46px;
+  color: var(--text);
+}
+.window-buttons button:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.window-buttons button:active {
+  background: rgba(0, 0, 0, 0.03);
+}
+.window-buttons button.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.app-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.logo {
+  border-radius: 6px;
+  background: var(--accent);
+}
+
+/* Buttons */
+.btn {
+  border-radius: 4px;
+  font-weight: 500;
+}
+.btn-primary {
+  background: var(--accent);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(249, 249, 249, 0.9);
+  border-color: rgba(0, 0, 0, 0.07);
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+}
+.btn-danger {
+  background: rgba(196, 43, 28, 0.08);
+  border: 1px solid rgba(196, 43, 28, 0.25);
+  color: var(--danger);
+}
+.icon-btn {
+  border-radius: 4px;
+  color: var(--muted);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-btn.danger:hover:not(:disabled) {
+  background: rgba(196, 43, 28, 0.1);
+  color: var(--danger);
+}
+.link {
+  color: var(--accent);
+}
+
+/* Toggle switch, Windows 11 style */
+.switch {
+  width: 40px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+}
+.switch span {
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: rgba(0, 0, 0, 0.62);
+  transition: transform 0.15s, width 0.15s;
+}
+.switch.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch.on span {
+  background: #ffffff;
+  transform: translateX(20px);
+}
+
+.segmented {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.06);
+  border-radius: 6px;
+}
+.segmented button {
+  border-radius: 4px;
+}
+.segmented button.active {
+  box-shadow: var(--shadow);
+}
+.chip {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(0, 0, 0, 0.08);
+  font-weight: 500;
+}
+
+/* Cards */
+.card,
+.mode-card,
+.flow-step,
+.start-summary {
+  background: var(--panel);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow);
+}
+.card-head h3 {
+  font-weight: 600;
+}
+.card-icon,
+.mode-icon,
+.flow-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mode-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
+.page-head h2 {
+  font-size: 26px;
+  font-weight: 600;
+}
+
+/* Navigation pane */
+.sidebar {
+  background: transparent;
+  border-right: none;
+}
+.nav-item {
+  position: relative;
+  color: var(--text);
+  font-weight: 400;
+  padding: 9px 12px;
+  border-radius: 5px;
+}
+.nav-item:hover {
+  background: var(--hover);
+}
+.nav-item.active {
+  background: rgba(0, 0, 0, 0.055);
+  box-shadow: none;
+  font-weight: 600;
+}
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.nav-item svg {
+  color: var(--accent);
+}
+.content {
+  background: rgba(255, 255, 255, 0.35);
+  border-top-left-radius: 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+  border-left: 1px solid rgba(0, 0, 0, 0.05);
+}
+.start-button {
+  background: var(--panel);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+.start-ring {
+  background: var(--accent);
+}
+.warn-box {
+  background: rgba(157, 93, 0, 0.08);
+  border-color: rgba(157, 93, 0, 0.25);
+}
+
+/* Live overlay */
+.live {
+  background: transparent;
+}
+.suggestion,
+.dock {
+  background: var(--panel);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow);
+}
+.answer-bar {
+  background: rgba(0, 0, 0, 0.025);
+}
+.len {
+  background: rgba(255, 255, 255, 0.8);
+}
+.dock-tabs button.active {
+  background: rgba(0, 0, 0, 0.055);
+}
+.status-dot.listening {
+  background: var(--ok);
+}
+.wave.speaking .wave-bars span {
+  background: var(--accent);
+}
+.wave.speaking .wave-label,
+.speaker,
+.dock-peek b {
+  color: var(--accent);
+}
+.line.active {
+  background: var(--accent-soft);
+}
+.line:hover {
+  background: var(--hover);
+}
+.pron-chip {
+  background: rgba(0, 95, 184, 0.06);
+  border-color: rgba(0, 95, 184, 0.15);
+}
+.toast {
+  color: var(--text);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.modal {
+  background: #f9f9f9;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.account-row {
+  background: rgba(255, 255, 255, 0.7);
+}
+.field > .segmented {
+  align-self: flex-start;
 }

@@ -33,6 +33,13 @@ const api: Api = {
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   setLive: (live) => ipcRenderer.invoke('window:live', live),
   minimize: () => ipcRenderer.invoke('window:minimize'),
+  toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+  windowInfo: () => ipcRenderer.invoke('window:info'),
+  onMaximized: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, maximized: boolean): void => cb(maximized)
+    ipcRenderer.on('window-maximized', listener)
+    return () => ipcRenderer.removeListener('window-maximized', listener)
+  },
   close: () => ipcRenderer.invoke('window:close'),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
 

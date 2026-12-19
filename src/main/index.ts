@@ -11,6 +11,7 @@ import {
   type Rectangle
 } from 'electron'
 import { existsSync, readFileSync } from 'fs'
+import { release } from 'os'
 import { join } from 'path'
 import type { AnswerRequest, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
@@ -51,6 +52,9 @@ function loadDevEnv(): void {
   }
 }
 
+/** Windows 11 22H2+ can draw the translucent acrylic material behind the window. */
+const SUPPORTS_MATERIAL = process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 22621
+
 const SETUP_SIZE = { width: 1120, height: 760 }
 
 function applyWindowSettings(s: Settings): void {
@@ -77,6 +81,7 @@ function setLive(live: boolean): void {
   if (!win) return
   isLive = live
   const s = getSettings()
+  if (win.isMaximized()) win.unmaximize()
   if (warmTimer) clearInterval(warmTimer)
   warmTimer = null
   if (live) {
@@ -106,7 +111,9 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     frame: false,
-    backgroundColor: '#0a1022',
+    // Transparent background so the acrylic material shows through the page.
+    backgroundColor: SUPPORTS_MATERIAL ? '#00000000' : '#f3f3f3',
+    ...(SUPPORTS_MATERIAL ? { backgroundMaterial: 'acrylic' as const } : {}),
     title: 'Break Language Barrier',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -120,6 +127,11 @@ function createWindow(): void {
     applyWindowSettings(getSettings())
     win?.show()
   })
+  const sendMaximized = (): void => {
+    win?.webContents.send('window-maximized', win.isMaximized())
+  }
+  win.on('maximize', sendMaximized)
+  win.on('unmaximize', sendMaximized)
   win.on('closed', () => {
     win = null
   })
@@ -243,6 +255,12 @@ function registerIpc(): void {
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
   ipcMain.handle('window:live', (_e, live: boolean) => setLive(!!live))
   ipcMain.handle('window:minimize', () => win?.minimize())
+  ipcMain.handle('window:toggle-maximize', () => {
+    if (!win) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+  ipcMain.handle('window:info', () => ({ material: SUPPORTS_MATERIAL, maximized: !!win?.isMaximized() }))
   ipcMain.handle('window:close', () => win?.close())
   ipcMain.handle('open:external', (_e, url: string) => {
     if (typeof url === 'string' && url.startsWith('https://')) shell.openExternal(url)

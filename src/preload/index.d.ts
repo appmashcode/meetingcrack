@@ -44,6 +44,9 @@ export interface Api {
   copy(text: string): Promise<void>
   setLive(live: boolean): Promise<void>
   minimize(): Promise<void>
+  toggleMaximize(): Promise<void>
+  windowInfo(): Promise<{ material: boolean; maximized: boolean }>
+  onMaximized(cb: (maximized: boolean) => void): () => void
   close(): Promise<void>
   openExternal(url: string): Promise<void>
 

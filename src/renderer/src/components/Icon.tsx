@@ -32,6 +32,8 @@ const PATHS: Record<string, string> = {
   doc: 'M7 3h10v18H7z M10 8h4 M10 12h4 M10 16h2',
   up: 'M6 15l6-6 6 6',
   down: 'M6 9l6 6 6-6',
+  maximize: 'M5 5h14v14H5z',
+  restore: 'M8 8h11v11H8z M5 16V5h11',
   feather: 'M20 4c-6 0-12 4-13 13l-2 3 M7 17c4 0 8-2 10-7 M14 7h-4'
 }
 
