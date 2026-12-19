@@ -146,7 +146,7 @@ export function onKeyLimited(key: string, waitMs: number): { key: string; messag
   if (!next) return null
   return {
     key: decrypt(next.key),
-    message: `"${limited.label}" ki Groq limit khatam. "${next.label}" account par switch kar diya.`
+    message: `"${limited.label}" hit its Groq limit. Switched to "${next.label}".`
   }
 }
 

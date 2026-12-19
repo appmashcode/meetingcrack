@@ -48,7 +48,7 @@ export async function getSystemAudioStream(): Promise<MediaStream> {
   stream.getVideoTracks().forEach((t) => (t.enabled = false))
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop())
-    throw new Error('System audio nahi mila. Speaker/headphone check karein.')
+    throw new Error('No system audio found. Check your speakers or headphones.')
   }
   return stream
 }

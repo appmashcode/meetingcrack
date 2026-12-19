@@ -45,14 +45,14 @@ export function SummaryModal({
         <div className="modal-body">
           {summary.status === 'loading' && (
             <p className="muted">
-              <Spinner small /> Summary ban rahi hai…
+              <Spinner small /> Writing summary…
             </p>
           )}
           {summary.status === 'error' && (
             <p className="msg err">
               {summary.error}{' '}
               <button type="button" className="link" onClick={onRetry}>
-                Dobara try karein
+                Try again
               </button>
             </p>
           )}
@@ -62,7 +62,7 @@ export function SummaryModal({
               {s.overviewNative && <p className="meaning block">{s.overviewNative}</p>}
               {s.actionItems.length > 0 && (
                 <>
-                  <h4>Action items (aap ko kya karna hai)</h4>
+                  <h4>Action items (what you need to do)</h4>
                   <ul className="checklist">
                     {s.actionItems.map((a) => (
                       <li key={a}>{a}</li>

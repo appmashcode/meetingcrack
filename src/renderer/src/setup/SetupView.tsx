@@ -77,7 +77,7 @@ export function SetupView({
             </div>
             {!state.hasApiKey && (
               <button type="button" className="warn-box" onClick={() => onTab('settings')}>
-                <Icon name="key" size={16} /> Pehle Settings mein Groq key daalein
+                <Icon name="key" size={16} /> Add a Groq key in Settings first
               </button>
             )}
             {error && <p className="msg err">{error}</p>}
@@ -87,7 +87,7 @@ export function SetupView({
             </button>
             {hasSession && (
               <button type="button" className="btn btn-ghost btn-sm full" onClick={onResume}>
-                <Icon name="back" size={14} /> Pichli session par wapas
+                <Icon name="back" size={14} /> Back to last session
               </button>
             )}
           </div>

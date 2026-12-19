@@ -29,7 +29,7 @@ export function TranscriptPanel({
   return (
     <div className="transcript" ref={listRef} onScroll={onScroll}>
       {lines.length === 0 && (
-        <p className="empty-text">Transcript yahan aayega. Meeting mein koi bole to text khud aa jayega.</p>
+        <p className="empty-text">The transcript appears here as soon as someone speaks in the meeting.</p>
       )}
       {lines.map((l) => (
         <div
@@ -42,14 +42,14 @@ export function TranscriptPanel({
             {l.isQuestion && <span className="q-tag">Question</span>}
             <span className="spacer" />
             {l.speaker === 'them' && !l.pending && (
-              <button type="button" className="mini-btn" onClick={() => onAnswer(l.id)} title="Is baat ka jawab banao">
+              <button type="button" className="mini-btn" onClick={() => onAnswer(l.id)} title="Answer this line">
                 <Icon name="sparkle" size={12} /> Answer
               </button>
             )}
           </div>
           {l.pending ? (
             <span className="muted small">
-              <Spinner small /> sun raha hoon…
+              <Spinner small /> listening…
             </span>
           ) : (
             <p className="line-text">{l.text}</p>

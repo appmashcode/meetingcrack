@@ -43,14 +43,14 @@ async function friendlyError(res: Response): Promise<GroqError> {
   }
   switch (res.status) {
     case 401:
-      return new GroqError('Groq API key is invalid. Settings mein sahi key daalein.', 401)
+      return new GroqError('Groq API key is invalid. Add a valid key in Settings.', 401)
     case 403:
-      return new GroqError('Groq ne request block kar di (403). Key ya account check karein.', 403)
+      return new GroqError('Groq blocked the request (403). Check the key or account.', 403)
     case 413:
-      return new GroqError('Audio/context bohat bara hai. Context thora chhota karein.', 413)
+      return new GroqError('Audio or context is too large. Shorten the context a little.', 413)
     case 429:
       return new GroqError(
-        'Groq free limit poori ho gayi (sab accounts ki). Thori der baad try karein, Settings mein doosra account add karein, ya chhota model chunein.',
+        'Groq free limit reached on all accounts. Try again shortly, add another account in Settings, or pick a smaller model.',
         429
       )
     default:
@@ -82,7 +82,7 @@ async function requestRaw(
   init: () => RequestInit,
   cancel?: AbortSignal
 ): Promise<Response> {
-  if (!apiKey) throw new GroqError('Groq API key missing. Settings mein key daalein.')
+  if (!apiKey) throw new GroqError('Groq API key missing. Add a key in Settings.')
   const tried = new Set<string>()
   for (let attempt = 0; ; attempt++) {
     if (cancel?.aborted) throw new CancelledError()
@@ -104,8 +104,8 @@ async function requestRaw(
       const msg = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'network'
       throw new GroqError(
         msg === 'timeout'
-          ? 'Groq ne jawab dene mein bohat der lagayi. Dobara try karein.'
-          : 'Internet connection check karein, Groq tak nahi pohnch sakay.'
+          ? 'Groq took too long to respond. Please try again.'
+          : 'Could not reach Groq. Check your internet connection.'
       )
     }
     if (res.ok) return res
@@ -218,7 +218,7 @@ export async function chatStream(
     }),
     opts.signal
   )
-  if (!res.body) throw new GroqError('Groq se stream nahi mila. Dobara try karein.')
+  if (!res.body) throw new GroqError('No stream received from Groq. Please try again.')
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -271,7 +271,7 @@ function parseJson<T>(text: string): T {
         /* fall through */
       }
     }
-    throw new GroqError('AI ka jawab samajh nahi aaya. Dobara try karein.')
+    throw new GroqError('Could not read the AI response. Please try again.')
   }
 }
 

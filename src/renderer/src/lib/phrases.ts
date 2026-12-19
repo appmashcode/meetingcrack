@@ -30,8 +30,8 @@ export interface PhraseGroup {
 
 export const PHRASE_GROUPS: PhraseGroup[] = [
   {
-    title: 'Samajh nahi aaya',
-    hint: 'Jab sawal clear na ho',
+    title: 'Did not understand',
+    hint: 'When the question is unclear',
     phrases: [
       { text: 'Sorry, could you please repeat that?', meaning: 'Maaf kijiye, dobara bata dein?' },
       { text: 'Could you say that a bit more slowly, please?', meaning: 'Thora aahista bol dein?' },
@@ -40,8 +40,8 @@ export const PHRASE_GROUPS: PhraseGroup[] = [
     ]
   },
   {
-    title: 'Sochne ka waqt',
-    hint: 'Jawab banne tak',
+    title: 'Buying time',
+    hint: 'While the answer loads',
     phrases: [
       { text: "That's a great question.", meaning: 'Bohat achha sawal hai.' },
       { text: 'Let me think about that for a second.', meaning: 'Ek second sochne dein.' },
@@ -50,7 +50,7 @@ export const PHRASE_GROUPS: PhraseGroup[] = [
   },
   {
     title: 'Client calls',
-    hint: 'Freelancing mein kaam aane wale',
+    hint: 'Useful for freelancing',
     phrases: [
       { text: 'Let me check and get back to you with an exact estimate.', meaning: 'Check karke exact estimate bhejta hoon.' },
       { text: 'Could you share the requirements in writing as well?', meaning: 'Requirements likh kar bhi bhej dein?' },
@@ -59,8 +59,8 @@ export const PHRASE_GROUPS: PhraseGroup[] = [
     ]
   },
   {
-    title: 'Baat khatam karna',
-    hint: 'Meeting ke aakhir mein',
+    title: 'Wrapping up',
+    hint: 'At the end of the meeting',
     phrases: [
       { text: 'Thank you for your time. It was great talking to you.', meaning: 'Waqt dene ka shukriya.' },
       { text: 'Do you have any other questions for me?', meaning: 'Aur koi sawal hai?' },

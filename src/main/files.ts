@@ -44,12 +44,12 @@ export async function importTextFile(win: BrowserWindow | null): Promise<ApiResu
     if (!text) {
       return {
         ok: false,
-        error: 'Is file se text nahi nikla. Agar PDF scan/image hai to text copy karke paste karein.'
+        error: 'No text found in this file. If the PDF is a scan or image, copy and paste the text instead.'
       }
     }
     return { ok: true, data: { name: basename(path), text: text.slice(0, MAX_CHARS) } }
   } catch (err) {
     console.error('File import failed:', err)
-    return { ok: false, error: 'File parhi nahi ja saki. PDF, DOCX ya TXT file try karein.' }
+    return { ok: false, error: 'Could not read the file. Try a PDF, DOCX or TXT file.' }
   }
 }

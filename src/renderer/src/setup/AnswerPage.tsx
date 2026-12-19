@@ -15,23 +15,23 @@ export function AnswerPage({
     <div className="page">
       <header className="page-head">
         <h2>Answer Controls</h2>
-        <p className="muted">Jawab kaise banay, aur aap kis language mein samajhna chahte hain.</p>
+        <p className="muted">How answers are written, and which language you understand best.</p>
       </header>
 
       <Card title="Languages" icon={<Icon name="translate" />}>
         <div className="grid-2">
-          <Field label="Meri language (samajhne ke liye)" hint="Translation, matlab aur explanation isi mein aayenge.">
+          <Field label="My language" hint="Translations, meanings and explanations are shown in this language.">
             <select value={settings.nativeLanguage} onChange={(e) => update({ nativeLanguage: e.target.value })}>
               {NATIVE_LANGUAGES.map((l) => (
                 <option key={l} value={l}>
-                  {l === 'Roman Urdu' ? 'Roman Urdu (Aap kaise hain)' : l === 'Urdu' ? 'Urdu (اردو)' : l}
+                  {l === 'Roman Urdu' ? 'Roman Urdu (Urdu in English letters)' : l === 'Urdu' ? 'Urdu (اردو)' : l}
                 </option>
               ))}
             </select>
           </Field>
           <Field
-            label="Meeting ki language"
-            hint="Auto: saamne wala jis language mein bolega, jawab usi mein banega."
+            label="Meeting language"
+            hint="Auto: answers are written in whatever language the other person speaks."
           >
             <select value={settings.meetingLanguage} onChange={(e) => update({ meetingLanguage: e.target.value })}>
               <option value="auto">Auto detect (recommended)</option>
@@ -58,20 +58,20 @@ export function AnswerPage({
 
       <Card title="Automatic" icon={<Icon name="sparkle" />}>
         <Toggle
-          label="⚡ Turbo jawab"
-          hint="Jawab sab se tez model se banega: bohat jaldi aata hai, thora kam polished. Mushkil interview mein band rakhein."
+          label="⚡ Turbo answers"
+          hint="Answers use the fastest model: they arrive much sooner but are a little less polished. Keep it off for tough interviews."
           checked={settings.turboAnswers}
           onChange={(v) => update({ turboAnswers: v })}
         />
         <Toggle
-          label="Har baat ka translation dikhao"
-          hint="Saamne wala jo bhi bole, uske neeche aap ki language mein matlab."
+          label="Translate everything"
+          hint="Show the meaning in your language under everything the other person says."
           checked={settings.autoTranslate}
           onChange={(v) => update({ autoTranslate: v })}
         />
         <Toggle
-          label="Sawal pehchaan kar khud jawab banao"
-          hint="Band karein to sirf button/hotkey dabane par jawab banega (Groq ki free limit bachti hai)."
+          label="Detect questions and answer automatically"
+          hint="When off, answers are only written when you press the button or hotkey (saves Groq free limit)."
           checked={settings.autoAnswer}
           onChange={(v) => update({ autoAnswer: v })}
         />

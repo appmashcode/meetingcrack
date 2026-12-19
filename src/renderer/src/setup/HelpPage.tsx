@@ -3,19 +3,19 @@ import { Card } from '../components/ui'
 import { HOTKEYS } from '../lib/options'
 
 const FLOW = [
-  { icon: 'mic', title: 'Sunna', text: 'Meeting ki awaaz computer se capture hoti hai: Zoom, Teams, Google Meet, sab.' },
-  { icon: 'translate', title: 'Samajhna', text: 'Har baat text mein aur aap ki language mein translate hoti hai.' },
-  { icon: 'sparkle', title: 'Jawab', text: 'Sawal pehchaan kar, aap ke CV aur context se, usi language mein jawab.' },
-  { icon: 'chat', title: 'Bolna', text: 'Jawab parh kar confidence se bolein. Mushkil alfaaz ka talaffuz bhi diya hota hai.' }
+  { icon: 'mic', title: 'Listen', text: 'Meeting audio is captured from your computer: Zoom, Teams, Google Meet, any app.' },
+  { icon: 'translate', title: 'Understand', text: 'Everything said is turned into text and translated into your language.' },
+  { icon: 'sparkle', title: 'Answer', text: 'Questions are detected and answered from your CV and context, in the same language.' },
+  { icon: 'chat', title: 'Speak', text: 'Read the answer and say it with confidence. Hard words come with pronunciation tips.' }
 ]
 
 const TIPS = [
-  'Headphones use karein, taake aap ka mic meeting ki awaaz dobara na sune.',
-  'Meeting se pehle Meeting Mode mein CV / project details zaroor daalein.',
-  'Jawab banne tak screen par diya hua "filler" jumla bolna shuru kar dein, khamoshi nahi hogi.',
-  'Sawal samajh na aaye to Explain dabayein, ya Phrases se "Could you repeat that?" bolein.',
-  'Overlay ko "Top center" par rakhein taake parhte waqt nazar camera ki taraf rahe.',
-  'Groq free limit khatam ho jaye to Settings mein chhota model (llama-3.1-8b-instant) chunein.'
+  'Use headphones so your mic does not pick up the meeting audio again.',
+  'Before the meeting, add your CV or project details in Meeting Mode.',
+  'While the answer loads, start with the filler sentence on screen so there is no silence.',
+  'If you do not understand a question, press Explain, or say "Could you repeat that?" from Phrases.',
+  'Put the overlay at "Top center" so your eyes stay near the camera while reading.',
+  'If the Groq free limit runs out, pick a smaller model (llama-3.1-8b-instant) in Settings.'
 ]
 
 export function HelpPage() {
@@ -23,7 +23,7 @@ export function HelpPage() {
     <div className="page">
       <header className="page-head">
         <h2>Help & Hotkeys</h2>
-        <p className="muted">App kaise kaam karti hai aur behtar result ke tips.</p>
+        <p className="muted">How the app works and tips for better results.</p>
       </header>
 
       <div className="flow">
@@ -40,7 +40,7 @@ export function HelpPage() {
         ))}
       </div>
 
-      <Card title="Hotkeys" icon={<Icon name="list" />} subtitle="Live session ke dauran har jagah kaam karti hain, chahe meeting window saamne ho.">
+      <Card title="Hotkeys" icon={<Icon name="list" />} subtitle="Work everywhere during a live session, even when the meeting window is in front.">
         <div className="hotkeys">
           {HOTKEYS.map((h) => (
             <div className="hotkey" key={h.keys}>

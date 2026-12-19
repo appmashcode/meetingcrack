@@ -82,7 +82,7 @@ export function LiveView({
               </button>
             </>
           ) : (
-            <button type="button" className="icon-btn" onClick={onBack} title="Setup par wapas">
+            <button type="button" className="icon-btn" onClick={onBack} title="Back to setup">
               <Icon name="back" size={16} />
             </button>
           )}
@@ -123,7 +123,7 @@ export function LiveView({
               type="button"
               className="dock-toggle"
               onClick={() => setDockOpen((v) => !v)}
-              title={dockOpen ? 'Chhota karein' : 'Bara karein'}
+              title={dockOpen ? 'Collapse' : 'Expand'}
             >
               <Icon name={dockOpen ? 'down' : 'up'} size={15} />
             </button>

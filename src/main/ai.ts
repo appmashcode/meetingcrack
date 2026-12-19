@@ -152,7 +152,7 @@ export function answer(
       { temperature: 0.5, maxTokens: 600, signal }
     )
     const clean = text.trim().replace(/^["“]|["”]$/g, '').trim()
-    if (!clean) throw new Error('AI ne khaali jawab diya. Dobara try karein.')
+    if (!clean) throw new Error('The AI returned an empty answer. Please try again.')
     return { answer: clean }
   })
 }
@@ -220,14 +220,14 @@ export function compose(req: ComposeRequest): Promise<ApiResult<ComposeResult>> 
       { temperature: 0.3, maxTokens: 700 }
     )
     const text = str(r.text)
-    if (!text) throw new Error('AI ne khaali jawab diya. Dobara try karein.')
+    if (!text) throw new Error('The AI returned an empty answer. Please try again.')
     return { text, meaning: str(r.meaning), pronunciation: tips(r.pronunciation) }
   })
 }
 
 export function summarize(req: SummaryRequest): Promise<ApiResult<SummaryResult>> {
   return wrap(async () => {
-    if (!req.history.length) throw new Error('Abhi tak koi baat-cheet record nahi hui.')
+    if (!req.history.length) throw new Error('Nothing has been recorded yet.')
     const s = getSettings()
     const [system, user] = summaryPrompt(s, req.history)
     const r = await chatJson<Record<string, unknown>>(

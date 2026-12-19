@@ -9,7 +9,7 @@ const GROQ_KEYS_URL = 'https://console.groq.com/keys'
 
 function limitText(until: number): string {
   const mins = Math.max(1, Math.round((until - Date.now()) / 60000))
-  return mins >= 60 ? `limit khatam, ~${Math.round(mins / 60)} ghante mein wapas` : `limit khatam, ~${mins} min mein wapas`
+  return mins >= 60 ? `limit reached, back in ~${Math.round(mins / 60)} h` : `limit reached, back in ~${mins} min`
 }
 
 function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
@@ -33,7 +33,7 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
     setKey('')
     setLabel('')
     setBusy(null)
-    setMsg({ text: 'Account add ho gaya aur key kaam kar rahi hai ✓', ok: true })
+    setMsg({ text: 'Account added and the key works ✓', ok: true })
   }
 
   const test = async (id: string): Promise<void> => {
@@ -42,14 +42,14 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
     onState(await window.api.activateAccount(id))
     const res = await window.api.testApiKey()
     setBusy(null)
-    setMsg(res.ok ? { text: 'Key kaam kar rahi hai ✓', ok: true } : { text: res.error, ok: false })
+    setMsg(res.ok ? { text: 'Key works ✓', ok: true } : { text: res.error, ok: false })
   }
 
   return (
     <Card
       title="Groq Accounts (free)"
       icon={<Icon name="key" />}
-      subtitle="Kai accounts add kar sakte hain. Ek ki limit khatam ho to app khud agle account par chali jati hai. Keys encrypted save hoti hain."
+      subtitle="Add several accounts. When one hits its limit, the app switches to the next automatically. Keys are stored encrypted."
     >
       {state.accounts.length > 0 ? (
         <div className="accounts">
@@ -92,13 +92,13 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
             <button type="button" className="link" onClick={() => window.api.openExternal(GROQ_KEYS_URL)}>
               console.groq.com/keys <Icon name="external" size={13} />
             </button>{' '}
-            kholein aur Google se login karein (free, card nahi chahiye).
+            and sign in with Google (free, no card needed).
           </li>
           <li>
-            <b>Create API Key</b> dabayein, koi bhi naam dein.
+            Click <b>Create API Key</b> and give it any name.
           </li>
           <li>
-            Key (<code>gsk_…</code>) copy karke neeche paste karein.
+            Copy the key (<code>gsk_…</code>) and paste it below.
           </li>
         </ol>
       )}
@@ -107,7 +107,7 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
         <input
           className="account-label"
           value={label}
-          placeholder="Naam (e.g. Abdullah)"
+          placeholder="Name (e.g. Abdullah)"
           onChange={(e) => setLabel(e.target.value)}
           spellCheck={false}
         />
@@ -156,19 +156,19 @@ export function SettingsPage({
     <div className="page">
       <header className="page-head">
         <h2>Settings</h2>
-        <p className="muted">API key, audio, overlay aur AI models.</p>
+        <p className="muted">API keys, audio, overlay and AI models.</p>
       </header>
 
       <ApiKeyCard state={state} onState={onState} />
 
       <Card title="Audio" icon={<Icon name="mic" />}>
         <p className="hint block">
-          Meeting ki awaaz (Zoom, Teams, Meet) computer ke speaker output se khud suni jati hai. Best result ke liye{' '}
-          <b>headphones</b> use karein.
+          Meeting audio (Zoom, Teams, Meet) is picked up from your computer's speaker output. For best results use{' '}
+          <b>headphones</b>.
         </p>
         <Toggle
-          label="Mera mic bhi suno"
-          hint="Aap ki baatein bhi transcript mein aayengi, taake AI ko poori conversation yaad rahe."
+          label="Also listen to my mic"
+          hint="What you say is added to the transcript too, so the AI follows the whole conversation."
           checked={s.captureMic}
           onChange={(v) => update({ captureMic: v })}
         />
@@ -190,12 +190,12 @@ export function SettingsPage({
 
       <Card title="Private Overlay" icon={<Icon name="eye" />}>
         <div className="fields">
-          <Field label="Overlay ki jagah" hint="Camera ke neeche rakhne se parhte waqt aisa lagta hai ke aap seedha dekh rahe hain.">
+          <Field label="Overlay position" hint="Placing it under the camera makes it look like you are looking straight ahead while reading.">
             <Segmented
               value={s.overlayPosition}
               options={[
                 { value: 'right', label: 'Right side panel' },
-                { value: 'top-center', label: 'Top center (camera ke neeche)' }
+                { value: 'top-center', label: 'Top center (under the camera)' }
               ]}
               onChange={(v) => update({ overlayPosition: v })}
             />
@@ -211,15 +211,15 @@ export function SettingsPage({
             />
           </Field>
           <Toggle
-            label="Screen share mein na dikhe"
-            hint="Jab aap screen share karein to ye window doosron ko nazar nahi aayegi (sirf aap dekh sakte hain)."
+            label="Hide from screen share"
+            hint="When you share your screen, others cannot see this window (only you can)."
             checked={s.hideFromScreenShare}
             onChange={(v) => update({ hideFromScreenShare: v })}
           />
         </div>
       </Card>
 
-      <Card title="AI Models (Groq)" icon={<Icon name="sparkle" />} subtitle="Default theek hain. Limit khatam ho to chhota model chunein.">
+      <Card title="AI Models (Groq)" icon={<Icon name="sparkle" />} subtitle="The defaults are fine. If you hit the limit, pick a smaller model.">
         <div className="grid-3">
           <Field label="Speech-to-Text">
             <select value={s.sttModel} onChange={(e) => update({ sttModel: e.target.value })}>
@@ -228,14 +228,14 @@ export function SettingsPage({
               ))}
             </select>
           </Field>
-          <Field label="Fast model" hint="Translation + sawal pehchaanna">
+          <Field label="Fast model" hint="Translation and question detection">
             <select value={s.fastModel} onChange={(e) => update({ fastModel: e.target.value })}>
               {CHAT_MODELS.map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
           </Field>
-          <Field label="Smart model" hint="Jawab, explain, summary">
+          <Field label="Smart model" hint="Answers, explanations, summary">
             <select value={s.smartModel} onChange={(e) => update({ smartModel: e.target.value })}>
               {CHAT_MODELS.map((m) => (
                 <option key={m}>{m}</option>

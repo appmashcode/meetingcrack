@@ -15,7 +15,7 @@ export function Pronunciation({ tips }: { tips: PronunciationTip[] }) {
   return (
     <div className="pron">
       {tips.map((t) => (
-        <span className="pron-chip" key={t.word} title="Aise bolein">
+        <span className="pron-chip" key={t.word} title="Say it like this">
           <b>{t.word}</b>
           <span>{t.say}</span>
         </span>
@@ -35,12 +35,12 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <span className="empty-icon">
           <Icon name="sparkle" size={22} />
         </span>
-        <p className="empty-title">{listening ? 'Sun raha hoon…' : 'Listening band hai'}</p>
+        <p className="empty-title">{listening ? 'Listening…' : 'Not listening'}</p>
         <p className="empty-text">
-          {listening ? 'Sawal poocha jayega to jawab yahan foran aa jayega.' : 'Setup par ja kar dobara shuru karein.'}
+          {listening ? 'When you are asked a question, the answer appears here right away.' : 'Go back to setup to start again.'}
         </p>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => session.answerLine()}>
-          <Icon name="sparkle" size={14} /> Abhi jawab banao
+          <Icon name="sparkle" size={14} /> Answer now
         </button>
         <span className="kbd-hint">Ctrl + Shift + Space</span>
       </section>
@@ -64,7 +64,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               className="icon-btn"
               disabled={activeIndex <= 0}
               onClick={() => session.setActiveIndex(activeIndex - 1)}
-              title="Pichla sawal"
+              title="Previous question"
             >
               <Icon name="left" size={15} />
             </button>
@@ -76,7 +76,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               className="icon-btn"
               disabled={activeIndex >= suggestions.length - 1}
               onClick={() => session.setActiveIndex(activeIndex + 1)}
-              title="Agla sawal"
+              title="Next question"
             >
               <Icon name="right" size={15} />
             </button>
@@ -89,7 +89,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
           <p className="filler">
             <Spinner small />
             <span>
-              Shuru karein: <b>“{sug.filler}”</b>
+              Start with: <b>“{sug.filler}”</b>
             </span>
           </p>
         )}
@@ -100,7 +100,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               {loading && <span className="caret" />}
             </p>
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
-            {sug.extrasLoading && <p className="meaning pending">matlab aa raha hai…</p>}
+            {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
             <Pronunciation tips={result.pronunciation} />
           </>
         )}
@@ -108,7 +108,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
           <div className="msg err">
             {sug.error}{' '}
             <button type="button" className="link" onClick={() => session.regenerate()}>
-              Dobara try karein
+              Try again
             </button>
           </div>
         )}
@@ -118,7 +118,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <div className="explain">
           {sug.explain.status === 'loading' && (
             <span className="muted">
-              <Spinner small /> Sawal samjha raha hoon…
+              <Spinner small /> Explaining the question…
             </span>
           )}
           {sug.explain.status === 'error' && <span className="msg err">{sug.explain.error}</span>}
@@ -127,7 +127,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
               <p>{sug.explain.data.explanation}</p>
               {sug.explain.data.expectedAnswer && (
                 <p className="muted">
-                  <b>Kya batana hai:</b> {sug.explain.data.expectedAnswer}
+                  <b>What to cover:</b> {sug.explain.data.expectedAnswer}
                 </p>
               )}
               {sug.explain.data.keyTerms.length > 0 && (
@@ -176,7 +176,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <button
           type="button"
           className={`icon-btn ${sug.simplify ? 'on' : ''}`}
-          title="Aasaan banao (Ctrl+Shift+S)"
+          title="Simplify (Ctrl+Shift+S)"
           onClick={session.simplify}
           disabled={loading}
         >
@@ -185,7 +185,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <button
           type="button"
           className={`icon-btn ${sug.explain ? 'on' : ''}`}
-          title="Sawal samjhao (Ctrl+Shift+E)"
+          title="Explain question (Ctrl+Shift+E)"
           onClick={() => void session.explain()}
           disabled={sug.explain?.status === 'loading'}
         >
@@ -194,7 +194,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <button
           type="button"
           className="icon-btn"
-          title="Naya jawab"
+          title="New answer"
           disabled={loading}
           onClick={() => session.regenerate({ simplify: false })}
         >
@@ -212,7 +212,7 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
         <button
           type="button"
           className="btn btn-primary btn-xs"
-          title="Saamne wale ki last baat ka jawab (Ctrl+Shift+Space)"
+          title="Answer what they said last (Ctrl+Shift+Space)"
           onClick={() => session.answerLine()}
         >
           <Icon name="sparkle" size={13} /> Answer

@@ -18,24 +18,24 @@ export const MODE_INFO: Record<MeetingMode, { label: string; icon: string; descr
   interview: {
     label: 'Interview Mode',
     icon: 'user',
-    description: 'Job interview: CV, job description aur company ke hisaab se jawab.'
+    description: 'Job interview: answers based on your CV, the job description and the company.'
   },
   standup: {
     label: 'Standup / Meeting',
     icon: 'users',
-    description: 'Daily standup ya team meeting: kal kya kiya, aaj kya karna hai, blockers.'
+    description: 'Daily standup or team meeting: what you did, what is next, blockers.'
   },
   client: {
     label: 'Client Call',
     icon: 'briefcase',
-    description: 'Freelancing client calls: project, skills, rate aur deadline ki baat.'
+    description: 'Freelance client calls: project, skills, rates and deadlines.'
   }
 }
 
 export const HOTKEYS = [
-  { keys: 'Ctrl + Shift + Space', action: 'Abhi jawab banao (last sawal ka)' },
-  { keys: 'Ctrl + Shift + E', action: 'Sawal ko Urdu mein explain karo' },
-  { keys: 'Ctrl + Shift + S', action: 'Jawab aur aasaan (Simplify) karo' },
+  { keys: 'Ctrl + Shift + Space', action: 'Answer now (last question)' },
+  { keys: 'Ctrl + Shift + E', action: 'Explain the question in your language' },
+  { keys: 'Ctrl + Shift + S', action: 'Simplify the answer' },
   { keys: 'Ctrl + Shift + L', action: 'Listening pause / resume' },
-  { keys: 'Ctrl + Shift + H', action: 'Window chhupao / dikhao' }
+  { keys: 'Ctrl + Shift + H', action: 'Hide / show window' }
 ]

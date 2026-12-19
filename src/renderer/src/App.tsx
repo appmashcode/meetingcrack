@@ -70,7 +70,7 @@ export default function App() {
     setStarting(false)
     if (err === 'NO_KEY') {
       setTab('settings')
-      setStartError('Pehle Groq API key save karein.')
+      setStartError('Save a Groq API key first.')
       return
     }
     if (err) {

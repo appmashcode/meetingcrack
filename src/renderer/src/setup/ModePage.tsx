@@ -16,22 +16,22 @@ interface FieldDef {
 
 const FIELDS: Record<MeetingMode, FieldDef[]> = {
   interview: [
-    { key: 'cv', label: 'CV / Resume', placeholder: 'Apna CV yahan paste karein ya file upload karein (PDF, DOCX, TXT).', rows: 7, importable: true },
-    { key: 'jobDescription', label: 'Job Description', placeholder: 'Job post ki details paste karein.', rows: 5, importable: true },
-    { key: 'company', label: 'Company / Project Context', placeholder: 'Company kya karti hai, product, team…', rows: 3 },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Misaal: Mera notice period 1 month hai. Expected salary [X] hai. Remote kaam chahiye.', rows: 3 }
+    { key: 'cv', label: 'CV / Resume', placeholder: 'Paste your CV here or upload a file (PDF, DOCX, TXT).', rows: 7, importable: true },
+    { key: 'jobDescription', label: 'Job Description', placeholder: 'Paste the job post details.', rows: 5, importable: true },
+    { key: 'company', label: 'Company / Project Context', placeholder: 'What the company does, product, team…', rows: 3 },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: My notice period is 1 month. Expected salary is [X]. I want remote work.', rows: 3 }
   ],
   standup: [
-    { key: 'dailyUpdate', label: 'Daily Update', placeholder: 'Kal: login API complete ki.\nAaj: frontend integrate karunga.\nBlockers: koi nahi.', rows: 5 },
-    { key: 'agenda', label: 'Agenda / Topic', placeholder: 'Aaj ki meeting kis baare mein hai?', rows: 3 },
+    { key: 'dailyUpdate', label: 'Daily Update', placeholder: 'Yesterday: finished the login API.\nToday: integrating the frontend.\nBlockers: none.', rows: 5 },
+    { key: 'agenda', label: 'Agenda / Topic', placeholder: 'What is today\'s meeting about?', rows: 3 },
     { key: 'currentTasks', label: 'Current Tasks', placeholder: 'Jira tickets, features, deadlines…', rows: 4, importable: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Misaal: Team lead ka naam Ahmed hai. Hum React Native use karte hain.', rows: 3 }
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native.', rows: 3 }
   ],
   client: [
-    { key: 'project', label: 'Project Details', placeholder: 'Client ka project / job post paste karein.', rows: 5, importable: true },
-    { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Aap ki skills, pichle projects, portfolio links…', rows: 4, importable: true },
-    { key: 'rates', label: 'Rate & Availability', placeholder: 'Misaal: $25/hour, ya fixed price $500. 30 hours/week available. 2 hafte mein deliver.', rows: 3 },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Misaal: Price kam na karna. Milestones mein payment maangna.', rows: 3 }
+    { key: 'project', label: 'Project Details', placeholder: 'Paste the client\'s project or job post.', rows: 5, importable: true },
+    { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links…', rows: 4, importable: true },
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or fixed price $500. Available 30 hours/week. Delivery in 2 weeks.', rows: 3 },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Do not lower the price. Ask for milestone payments.', rows: 3 }
   ]
 }
 
@@ -64,7 +64,7 @@ export function ModePage({
     <div className="page">
       <header className="page-head">
         <h2>Meeting Mode</h2>
-        <p className="muted">Meeting ki type chunein aur context dein. Jitna achha context, utna achha jawab.</p>
+        <p className="muted">Choose the meeting type and add context. Better context means better answers.</p>
       </header>
 
       <div className="mode-cards">
@@ -89,7 +89,7 @@ export function ModePage({
         ))}
       </div>
 
-      <Card title="About You" icon={<Icon name="user" />} subtitle="Jawab aap ki taraf se banenge.">
+      <Card title="About You" icon={<Icon name="user" />} subtitle="Answers are written as you.">
         <div className="grid-2">
           <Field label="Your name">
             <input

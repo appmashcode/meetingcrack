@@ -19,7 +19,7 @@ export function ComposerPanel({ session, onCopy }: { session: Session; onCopy: (
         <textarea
           rows={2}
           value={input}
-          placeholder={`Apni language mein likhein, e.g. "bolo ke 3 din mein kaam ho jayega" → ${session.meetingLanguage()}`}
+          placeholder={`Type in any language, e.g. "bolo ke 3 din mein kaam ho jayega" → ${session.meetingLanguage()}`}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {

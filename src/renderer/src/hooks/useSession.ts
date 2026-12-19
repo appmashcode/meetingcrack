@@ -297,7 +297,7 @@ export function useSession(
         else question = (theirs.length ? theirs : line ? [line] : []).map((l) => l.text).join(' ')
       }
       if (!line || !question) {
-        toast('Abhi tak saamne wale ne kuch nahi bola.')
+        toast('The other person has not said anything yet.')
         return null
       }
       const existing = suggestionsRef.current.findIndex((s) => s.lineId === line!.id)
@@ -485,7 +485,7 @@ export function useSession(
       console.error(err)
       await stopCaptures()
       setStatus('idle')
-      return 'Meeting ki awaaz capture nahi ho saki. App restart karke dobara try karein.'
+      return 'Could not capture meeting audio. Restart the app and try again.'
     }
 
     if (settingsRef.current.captureMic) {
@@ -495,7 +495,7 @@ export function useSession(
         capturesRef.current.you = you
       } catch (err) {
         console.error(err)
-        toast('Mic nahi mila. Sirf saamne wale ki awaaz suni ja rahi hai.')
+        toast('No microphone found. Only the other person is being heard.')
       }
     }
     setStatus('listening')
