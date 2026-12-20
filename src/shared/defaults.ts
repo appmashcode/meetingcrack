@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smartModel: 'openai/gpt-oss-120b',
   turboAnswers: false,
   localStt: true,
+  backups: { cloudflare: true, gemini: true, local: true },
   overlayPosition: 'right',
   overlayOpacity: 1,
   hideFromScreenShare: true,
@@ -78,6 +79,7 @@ export function mergeSettings(saved: unknown): Settings {
     fastModel: model(s.fastModel, CHAT_MODELS, d.fastModel),
     smartModel: model(s.smartModel, CHAT_MODELS, d.smartModel),
     profile: { ...d.profile, ...(s.profile ?? {}) },
+    backups: { ...d.backups, ...(s.backups ?? {}) },
     contexts: {
       interview: { ...d.contexts.interview, ...(s.contexts?.interview ?? {}) },
       standup: { ...d.contexts.standup, ...(s.contexts?.standup ?? {}) },

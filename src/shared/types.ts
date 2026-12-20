@@ -57,6 +57,7 @@ export interface Settings {
   turboAnswers: boolean
   /** Transcribe on this computer with local Whisper when it is installed (free, no limits). */
   localStt: boolean
+  backups: BackupSwitches
   overlayPosition: OverlayPosition
   overlayOpacity: number
   hideFromScreenShare: boolean
@@ -96,6 +97,27 @@ export interface PublicAccount {
 
 export type BackupProviderId = 'gemini' | 'cloudflare'
 
+/** Everything that can write translations and answers, in the order they are tried. */
+export type ProviderId = 'groq' | 'cloudflare' | 'gemini' | 'local'
+
+/** Which backups the user allows. Groq is always first. */
+export interface BackupSwitches {
+  cloudflare: boolean
+  gemini: boolean
+  /** The AI model on this computer's graphics card. */
+  local: boolean
+}
+
+/** What is doing the work right now. */
+export interface AiStatus {
+  /** Who wrote the latest translation or answer. */
+  answers: ProviderId
+  /** Who heard the latest line: local Whisper or Groq. */
+  listening: 'local' | 'groq'
+  /** Providers resting after a limit or error, until this time (epoch ms). */
+  busyUntil: Partial<Record<ProviderId, number>>
+}
+
 /** A backup AI provider as the renderer sees it. */
 export interface PublicProvider {
   id: BackupProviderId
@@ -105,11 +127,11 @@ export interface PublicProvider {
   accountHint: string
 }
 
-export type LocalSttState = 'missing' | 'installing' | 'starting' | 'ready' | 'error'
+export type LocalEngineState = 'missing' | 'installing' | 'stopped' | 'starting' | 'ready' | 'error'
 
-/** Local Whisper (speech-to-text on this computer). */
-export interface LocalSttStatus {
-  state: LocalSttState
+/** A local engine running on this computer: Whisper (listening) or the local AI model (answers). */
+export interface LocalEngineStatus {
+  state: LocalEngineState
   /** Progress text while installing or starting, or the error. */
   message: string
   /** 0-1 while downloading. */
@@ -125,7 +147,12 @@ export interface PublicState {
   apiKeyHint: string
   accounts: PublicAccount[]
   providers: PublicProvider[]
-  localStt: LocalSttStatus
+  localStt: LocalEngineStatus
+  /** The local AI model (last backup for answers). */
+  localLlm: LocalEngineStatus
+  ai: AiStatus
+  /** When the next Groq account comes back from its limit, if all are limited (epoch ms). */
+  groqBusyUntil?: number
 }
 
 export interface TranscriptLine {

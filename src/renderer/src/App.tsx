@@ -12,7 +12,9 @@ const EMPTY_STATE: PublicState = {
   apiKeyHint: '',
   accounts: [],
   providers: [],
-  localStt: { state: 'missing', message: '', gpu: false, model: '' }
+  localStt: { state: 'missing', message: '', gpu: false, model: '' },
+  localLlm: { state: 'missing', message: '', gpu: false, model: '' },
+  ai: { answers: 'groq', listening: 'local', busyUntil: {} }
 }
 
 export default function App() {
@@ -60,19 +62,16 @@ export default function App() {
     [flushSettings]
   )
 
-  // The main process switched Groq accounts after a rate limit.
-  // Only take the account part: settings in the renderer may be newer than the saved ones.
+  // The main process reports changes: account switches, backups, local engines, who is working now.
+  // Take everything except settings: the ones in the renderer may be newer than the saved ones.
   useEffect(
     () =>
       window.api.onAccountsChanged(({ state: next }) =>
-        setState((prev) =>
-          prev ? { ...prev, accounts: next.accounts, hasApiKey: next.hasApiKey, apiKeyHint: next.apiKeyHint } : next
-        )
+        setState((prev) => (prev ? { ...next, settings: prev.settings } : next))
       ),
     []
   )
   useEffect(() => window.api.onUsageChanged((accounts) => setState((prev) => (prev ? { ...prev, accounts } : prev))), [])
-  useEffect(() => window.api.onLocalSttStatus((localStt) => setState((prev) => (prev ? { ...prev, localStt } : prev))), [])
 
   const session = useSession((state ?? EMPTY_STATE).settings, updateSettings, flushSettings)
 
@@ -133,6 +132,7 @@ export default function App() {
         session={session}
         settings={state.settings}
         accounts={state.accounts}
+        answering={state.ai.answers}
         onBack={() => void goLive(false)}
       />
     )

@@ -5,7 +5,6 @@ import type {
   AnswerRequest,
   ApiResult,
   BackupProviderId,
-  LocalSttStatus,
   ExtrasRequest,
   ExtrasResult,
   ComposeRequest,
@@ -35,9 +34,9 @@ export interface Api {
   testApiKey(key?: string): Promise<ApiResult<null>>
   /** Saves (or with an empty key removes) a backup provider. */
   setProvider(id: BackupProviderId, key: string, accountId?: string): Promise<PublicState>
-  testProvider(id: BackupProviderId): Promise<ApiResult<null>>
+  testProvider(id: BackupProviderId | 'local'): Promise<ApiResult<null>>
   installLocalStt(): Promise<void>
-  onLocalSttStatus(cb: (s: LocalSttStatus) => void): () => void
+  installLocalLlm(): Promise<void>
   importFile(): Promise<ApiResult<ImportedFile | null>>
 
   transcribe(req: TranscribeRequest): Promise<ApiResult<TranscribeResult>>

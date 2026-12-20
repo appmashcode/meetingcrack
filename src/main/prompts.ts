@@ -14,7 +14,7 @@ const MODE_LABEL: Record<MeetingMode, string> = {
 
 const MODE_RULES: Record<MeetingMode, string> = {
   interview:
-    'This is a job interview. Show experience from the CV that matches the job description. For behavioural questions use a short situation, action, result flow, but keep it conversational.',
+    'This is a job interview. Show experience from the CV that matches the job description. For behavioural questions use a short situation, action, result flow, but keep it conversational. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:

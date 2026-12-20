@@ -12,6 +12,8 @@ import type {
   PublicState,
   Settings
 } from '@shared/types'
+import { getAiStatus } from './aiStatus'
+import { getLocalLlmStatus } from './localLlm'
 import { getLocalSttStatus } from './whisper'
 
 interface SecretValue {
@@ -297,6 +299,15 @@ function publicProviders(): PublicProvider[] {
   })
 }
 
+/** When the first rate-limited Groq account comes back, if every usable one is limited. */
+function groqBusyUntil(): number | undefined {
+  if (groqAvailable()) return undefined
+  const ends = load()
+    .accounts.filter((a) => !a.invalid && isLimited(a))
+    .map((a) => a.limitedUntil!)
+  return ends.length ? Math.min(...ends) : undefined
+}
+
 export function getPublicState(): PublicState {
   const active = activeAccount()
   const key = getApiKey()
@@ -318,6 +329,9 @@ export function getPublicState(): PublicState {
     apiKeyHint: hintOf(key),
     accounts,
     providers: publicProviders(),
-    localStt: getLocalSttStatus()
+    localStt: getLocalSttStatus(),
+    localLlm: getLocalLlmStatus(),
+    ai: getAiStatus(),
+    groqBusyUntil: groqBusyUntil()
   }
 }

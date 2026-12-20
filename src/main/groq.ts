@@ -3,15 +3,17 @@
 // (Chromium's network stack): it keeps HTTP/2 connections open and reuses them, so most
 // calls skip the TLS handshake.
 import { net } from 'electron'
+import type { ProviderId } from '@shared/types'
+
+export type { ProviderId }
 
 export const GROQ_BASE = 'https://api.groq.com/openai/v1'
-
-export type ProviderId = 'groq' | 'gemini' | 'cloudflare'
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
   groq: 'Groq',
   gemini: 'Gemini',
-  cloudflare: 'Cloudflare'
+  cloudflare: 'Cloudflare',
+  local: 'Local AI'
 }
 
 /** Where one chat request goes: a provider, its key and the model to use there. */
@@ -100,6 +102,7 @@ function readRate(res: Response): RateInfo {
 /** Reasoning models think before they answer: keep that short (or off) so answers stay fast. */
 function reasoningOptions(t: Target): Record<string, unknown> {
   if (t.provider === 'gemini') return { reasoning_effort: 'none' }
+  if (t.provider === 'local') return { chat_template_kwargs: { enable_thinking: false } }
   return /gpt-oss|qwen/i.test(t.model) ? { reasoning_effort: 'low' } : {}
 }
 

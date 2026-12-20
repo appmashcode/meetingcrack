@@ -1826,32 +1826,222 @@ input[type='range'] {
   color: var(--danger);
 }
 
-/* ---------- local Whisper status ---------- */
-.stt-status {
+/* ---------- who listens and who answers ---------- */
+.chain-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 95, 184, 0.07);
+  border: 1px solid rgba(0, 95, 184, 0.2);
+  font-size: 13px;
+}
+.chain-now span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chain-now b {
+  color: var(--accent-2);
+}
+.chain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.chain-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13.5px;
+  margin-bottom: 2px;
+}
+.chain-title .muted {
+  font-weight: 400;
+}
+.chain-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: 9px 12px;
+}
+.chain-row.inuse {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.07);
+}
+.chain-row.off,
+.chain-row.missing {
+  background: var(--bg-2);
+}
+.chain-row.off .chain-main,
+.chain-row.missing .chain-main {
+  opacity: 0.6;
+}
+.chain-line {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
+}
+.chain-num {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--panel-2);
   border: 1px solid var(--border);
-  background: var(--panel);
-  font-size: 13px;
-  min-height: 42px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
-.stt-status.ready .account-dot {
+.chain-row.inuse .chain-num {
   background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
 }
-.stt-status.error {
+.chain-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.chain-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chain-role {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.chain-role.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.chain-sub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chain-toggle {
+  width: 40px;
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+.chain-msg {
+  margin: 8px 0 0 34px;
+}
+.chain-edit {
+  margin: 10px 0 2px 34px;
+}
+.chain-edit .key-input {
+  margin-top: 0;
+}
+.chain-edit-foot {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.link.danger {
   color: var(--danger);
 }
-.stt-status.error .account-dot {
-  background: var(--danger);
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
 }
-.stt-status.installing .account-dot,
-.stt-status.starting .account-dot {
-  background: var(--warn);
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.stt-status + .meter-track {
-  margin-top: 8px;
+.pill.inuse {
+  color: #0e7a37;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+.pill.ready {
+  color: var(--accent-2);
+  background: rgba(0, 95, 184, 0.08);
+  border-color: rgba(0, 95, 184, 0.22);
+}
+.pill.busy,
+.pill.loading {
+  color: #9a5b00;
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.pill.off,
+.pill.missing {
+  color: var(--muted);
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+.pill.error {
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+.chain-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.chain-legend .pill {
+  font-weight: 500;
+  font-size: 11.5px;
+}
+
+/* Live overlay: shows when answers come from a backup. */
+.backup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #9a5b00;
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+/* Narrow overlay: the buttons always stay visible; the level meters give way first. */
+.live .live-actions {
+  flex-shrink: 0;
+}
+.live .waves {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
 }

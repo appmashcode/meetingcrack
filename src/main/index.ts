@@ -32,6 +32,8 @@ import {
   setProvider,
   usableAccountKeys
 } from './store'
+import { onAiStatus } from './aiStatus'
+import { installLocalLlm, onLocalLlmStatus, refreshLocalLlm, startLocalLlm, stopLocalLlm } from './localLlm'
 import { installLocalStt, onLocalSttStatus, startLocalStt, stopLocalStt } from './whisper'
 
 let win: BrowserWindow | null = null
@@ -82,6 +84,17 @@ function overlayBounds(position: OverlayPosition): Rectangle {
   return { x: area.x + area.width - width - 16, y: area.y + 16, width, height }
 }
 
+/** Sends the latest state to the window; a non-empty message is also shown as a toast. */
+function pushState(message = ''): void {
+  win?.webContents.send('accounts-changed', { state: getPublicState(), message })
+}
+
+/** The local AI holds ~3 GB of the graphics card: keep it loaded only while it can be needed. */
+function syncLocalLlm(): void {
+  if (isLive && getSettings().backups.local) void startLocalLlm()
+  else stopLocalLlm()
+}
+
 function setLive(live: boolean): void {
   if (!win) return
   isLive = live
@@ -107,6 +120,7 @@ function setLive(live: boolean): void {
     if (setupBounds) win.setBounds(setupBounds, true)
   }
   applyWindowSettings(s)
+  syncLocalLlm()
 }
 
 function createWindow(): void {
@@ -212,6 +226,7 @@ function registerIpc(): void {
     applyWindowSettings(saved)
     if (saved.localStt) void startLocalStt()
     else stopLocalStt()
+    syncLocalLlm()
     return getPublicState()
   })
   ipcMain.handle('account:add', (_e, label: string, key: string) => {
@@ -254,7 +269,10 @@ function registerIpc(): void {
     setProvider(id, key ? { key: String(key), accountId: accountId ? String(accountId) : undefined } : null)
     return getPublicState()
   })
-  ipcMain.handle('provider:test', (_e, id: BackupProviderId) => ai.testBackup(id))
+  ipcMain.handle('provider:test', (_e, id: BackupProviderId | 'local') => ai.testBackup(id))
+  ipcMain.handle('llm:install', () => {
+    void installLocalLlm()
+  })
   ipcMain.handle('stt:install', () => {
     void installLocalStt()
   })
@@ -315,11 +333,13 @@ if (!app.requestSingleInstanceLock()) {
     importEnvAccounts()
     importEnvProviders()
     // Speech-to-text on this computer: load the model now so the first line is fast.
-    onLocalSttStatus((status) => win?.webContents.send('stt-status', status))
+    onLocalSttStatus(() => pushState())
     if (getSettings().localStt) void startLocalStt()
-    ai.setProviderNotice((message) =>
-      win?.webContents.send('accounts-changed', { state: getPublicState(), message })
-    )
+    // The local AI (last backup) is only loaded during a live session.
+    onLocalLlmStatus(() => pushState())
+    refreshLocalLlm()
+    // Tell the UI which engine is working now, with a short message when answers change provider.
+    onAiStatus((message) => pushState(message))
     // When one Groq account hits its limit, move to the next and tell the UI.
     setLimitHandler((key, waitMs, status) => {
       const next = onKeyFailed(key, waitMs, status)
@@ -347,6 +367,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     stopLocalStt()
+    stopLocalLlm()
   })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

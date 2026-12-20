@@ -22,11 +22,7 @@ const api: Api = {
   setProvider: (id, key, accountId) => ipcRenderer.invoke('provider:set', id, key, accountId),
   testProvider: (id) => ipcRenderer.invoke('provider:test', id),
   installLocalStt: () => ipcRenderer.invoke('stt:install'),
-  onLocalSttStatus: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof cb>[0]): void => cb(d)
-    ipcRenderer.on('stt-status', listener)
-    return () => ipcRenderer.removeListener('stt-status', listener)
-  },
+  installLocalLlm: () => ipcRenderer.invoke('llm:install'),
   importFile: () => ipcRenderer.invoke('file:import'),
 
   transcribe: (req) => ipcRenderer.invoke('ai:transcribe', req),

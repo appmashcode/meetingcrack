@@ -37,6 +37,8 @@ import {
   extrasPrompt,
   summaryPrompt
 } from './prompts'
+import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
+import { localLlmBase, localLlmReady } from './localLlm'
 import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
 import { localSttReady, transcribeLocal } from './whisper'
 
@@ -53,14 +55,13 @@ const BACKUP_MODELS: Record<'cloudflare' | 'gemini', Record<Role, string>> = {
   gemini: { fast: 'gemini-3.1-flash-lite', smart: 'gemini-3.1-flash-lite' }
 }
 
-/** Providers that just failed are skipped until this time, so no request waits on them. */
-const cooldown = new Map<ProviderId, number>()
-
-function backupTargets(role: Role, ignoreCooldown = false): Target[] {
+/** Backups the user switched on, set up and not resting after a failure, in order. */
+function backupTargets(role: Role, only?: ProviderId): Target[] {
+  const on = getSettings().backups
+  const ok = (p: ProviderId): boolean => (only ? p === only : on[p as keyof typeof on] && !isResting(p))
   const list: Target[] = []
-  const now = ignoreCooldown ? Infinity : Date.now()
   const cf = getProvider('cloudflare')
-  if (cf && (cooldown.get('cloudflare') ?? 0) <= now) {
+  if (cf && ok('cloudflare')) {
     list.push({
       provider: 'cloudflare',
       base: `https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1`,
@@ -69,13 +70,17 @@ function backupTargets(role: Role, ignoreCooldown = false): Target[] {
     })
   }
   const gm = getProvider('gemini')
-  if (gm && (cooldown.get('gemini') ?? 0) <= now) {
+  if (gm && ok('gemini')) {
     list.push({
       provider: 'gemini',
       base: 'https://generativelanguage.googleapis.com/v1beta/openai',
       apiKey: gm.key,
       model: BACKUP_MODELS.gemini[role]
     })
+  }
+  // Last: the model on this computer. Only while it is loaded (during a live session).
+  if (localLlmReady() && ok('local')) {
+    list.push({ provider: 'local', base: localLlmBase(), apiKey: 'local', model: 'local' })
   }
   return list
 }
@@ -87,25 +92,6 @@ function targets(model: string, role: Role): Target[] {
   // When every Groq account is known to be limited, go straight to a backup: no wasted round trip.
   const useGroq = key && (groqAvailable() || backups.length === 0)
   return [...(useGroq ? [groqTarget(key, model, backups.length > 0)] : []), ...backups]
-}
-
-let notify: (message: string) => void = () => undefined
-let lastProvider: ProviderId = 'groq'
-
-/** Receives a short message whenever answers start coming from a different provider. */
-export function setProviderNotice(fn: (message: string) => void): void {
-  notify = fn
-}
-
-function used(provider: ProviderId): void {
-  if (provider === lastProvider) return
-  const before = lastProvider
-  lastProvider = provider
-  notify(
-    provider === 'groq'
-      ? 'Back on Groq.'
-      : `${PROVIDER_NAMES[before]} is busy: using ${PROVIDER_NAMES[provider]} for now.`
-  )
 }
 
 /**
@@ -125,7 +111,7 @@ async function withFallback<T>(
   for (const t of list) {
     try {
       const out = await run(t)
-      used(t.provider)
+      markAnswered(t.provider)
       return out
     } catch (err) {
       if (err instanceof CancelledError || started()) throw err
@@ -133,7 +119,7 @@ async function withFallback<T>(
       const status = err instanceof GroqError ? err.status : 0
       if (t.provider !== 'groq') {
         // Bad key: leave it alone for a while. Limit or outage: try it again a little later.
-        cooldown.set(t.provider, Date.now() + (status === 401 || status === 403 ? 10 * 60_000 : 60_000))
+        rest(t.provider, status === 401 || status === 403 ? 10 * 60_000 : t.provider === 'local' ? 15_000 : 60_000)
       }
       console.warn(`[ai] ${t.provider} failed (${status}):`, err instanceof Error ? err.message : err)
     }
@@ -177,11 +163,13 @@ async function wrap<T>(fn: () => Promise<T>): Promise<ApiResult<T>> {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
-function tips(v: unknown): PronunciationTip[] {
+/** Pronunciation tips, keeping only words that really are in the text (small models copy the example). */
+function tips(v: unknown, text: string): PronunciationTip[] {
   if (!Array.isArray(v)) return []
+  const lower = text.toLowerCase()
   return v
     .map((t) => ({ word: str(t?.word), say: str(t?.say) }))
-    .filter((t) => t.word && t.say)
+    .filter((t) => t.word && t.say && lower.includes(t.word.toLowerCase()))
     .slice(0, 4)
 }
 
@@ -228,6 +216,7 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
       out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
     }
 
+    markListening(engine)
     const seconds = Math.max(0, req.audio.byteLength - 44) / 32000
     const normalized = out.text.toLowerCase().replace(/[!?.,\s]+$/g, '').trim()
     const isNoise =
@@ -323,7 +312,7 @@ export function answerExtras(req: ExtrasRequest): Promise<ApiResult<ExtrasResult
       ],
       { temperature: 0.2, maxTokens: 500 }
     )
-    return { meaning: str(r.meaning), pronunciation: tips(r.pronunciation) }
+    return { meaning: str(r.meaning), pronunciation: tips(r.pronunciation, req.answer) }
   })
 }
 
@@ -333,17 +322,17 @@ export function warmup(): void {
   if (key) testKey(key).catch(() => undefined)
 }
 
-/** Checks a backup provider's key with a tiny request. */
-export async function testBackup(id: 'gemini' | 'cloudflare'): Promise<ApiResult<null>> {
+/** Checks a backup with a tiny request. */
+export async function testBackup(id: 'gemini' | 'cloudflare' | 'local'): Promise<ApiResult<null>> {
   return wrap(async () => {
-    const t = backupTargets('fast', true).find((x) => x.provider === id)
-    if (!t) throw new Error(`${PROVIDER_NAMES[id]} is not set up.`)
+    const t = backupTargets('fast', id)[0]
+    if (!t) throw new Error(id === 'local' ? 'The local AI is not loaded yet.' : `${PROVIDER_NAMES[id]} is not set up.`)
     await chatJson<unknown>(t, [{ role: 'user', content: 'Reply with {"ok":true}' }], { maxTokens: 20 }).catch((err) => {
       // A reply that is not JSON still proves the key works.
       if (err instanceof GroqError && err.status === 0 && /read the AI response/.test(err.message)) return
       throw err
     })
-    cooldown.delete(id)
+    clearRest(id)
     return null
   })
 }
@@ -388,7 +377,7 @@ export function compose(req: ComposeRequest): Promise<ApiResult<ComposeResult>> 
     )
     const text = str(r.text)
     if (!text) throw new Error('The AI returned an empty answer. Please try again.')
-    return { text, meaning: str(r.meaning), pronunciation: tips(r.pronunciation) }
+    return { text, meaning: str(r.meaning), pronunciation: tips(r.pronunciation, text) }
   })
 }
 

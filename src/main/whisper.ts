@@ -1,13 +1,13 @@
 // Local speech-to-text: runs whisper.cpp's whisper-server on this computer (on the NVIDIA GPU
 // when there is one). It is free and has no daily limit, so Groq's Whisper limit stops being
 // the thing that ends a long meeting. Groq stays as the fallback.
-import { app, net } from 'electron'
-import { spawn, spawnSync, type ChildProcess } from 'child_process'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'fs'
-import { createServer } from 'node:net'
+import { net } from 'electron'
+import { spawn, type ChildProcess } from 'child_process'
+import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
-import type { LocalSttStatus } from '@shared/types'
+import type { LocalEngineStatus } from '@shared/types'
 import type { TranscriptionOut } from './groq'
+import { download, findFile, freePort, hasNvidiaGpu, mb, toolsDir, unzip, waitForHttp } from './localTools'
 
 const RELEASE = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907'
 const MODELS = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
@@ -18,57 +18,31 @@ const ASSETS = {
   cpu: { zip: 'whisper-bin-x64.zip', model: 'ggml-small-q5_1.bin', size: '200 MB' }
 }
 
-const root = (): string =>
-  join(process.env.LOCALAPPDATA || app.getPath('userData'), 'BreakLanguageBarrier', 'whisper')
-const binDir = (): string => join(root(), 'bin')
+const root = (): string => toolsDir('whisper')
+export const whisperBinDir = (): string => join(root(), 'bin')
+const binDir = whisperBinDir
 const modelDir = (): string => join(root(), 'models')
 
-let gpuCache: boolean | null = null
-function hasNvidiaGpu(): boolean {
-  if (gpuCache === null) {
-    try {
-      gpuCache = spawnSync('nvidia-smi', ['-L'], { timeout: 5000, windowsHide: true }).status === 0
-    } catch {
-      gpuCache = false
-    }
-  }
-  return gpuCache
-}
-
-let status: LocalSttStatus = { state: 'missing', message: '', gpu: false, model: '' }
-let listener: (s: LocalSttStatus) => void = () => undefined
+let status: LocalEngineStatus = { state: 'missing', message: '', gpu: false, model: '' }
+let listener: (s: LocalEngineStatus) => void = () => undefined
 let proc: ChildProcess | null = null
 let port = 0
 let installing = false
 
-export function getLocalSttStatus(): LocalSttStatus {
+export function getLocalSttStatus(): LocalEngineStatus {
   return status
 }
 
-export function onLocalSttStatus(fn: (s: LocalSttStatus) => void): void {
+export function onLocalSttStatus(fn: (s: LocalEngineStatus) => void): void {
   listener = fn
 }
 
-function setStatus(patch: Partial<LocalSttStatus>): void {
+function setStatus(patch: Partial<LocalEngineStatus>): void {
   status = { ...status, ...patch }
   listener(status)
 }
 
 export const localSttReady = (): boolean => status.state === 'ready' && !!proc
-
-/** Finds a file by name anywhere under a folder (the zips nest their files differently). */
-function findFile(dir: string, name: string): string | null {
-  if (!existsSync(dir)) return null
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry)
-    if (entry.toLowerCase() === name.toLowerCase()) return full
-    if (statSync(full).isDirectory()) {
-      const found = findFile(full, name)
-      if (found) return found
-    }
-  }
-  return null
-}
 
 function installedModel(): string | null {
   for (const m of [ASSETS.gpu.model, ASSETS.cpu.model]) {
@@ -77,19 +51,6 @@ function installedModel(): string | null {
   }
   return null
 }
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const p = (srv.address() as { port: number }).port
-      srv.close(() => resolve(p))
-    })
-  })
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 let starting: Promise<void> | null = null
 
@@ -143,15 +104,7 @@ async function start(): Promise<void> {
   })
 
   // Wait until the server answers, then run one tiny request so the GPU is warm for the first real line.
-  for (let i = 0; i < 240 && proc === child; i++) {
-    try {
-      const res = await net.fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })
-      if (res.ok) break
-    } catch {
-      /* not up yet */
-    }
-    await sleep(250)
-  }
+  await waitForHttp(`http://127.0.0.1:${port}/`, () => proc === child, 60_000)
   if (proc !== child) return
   try {
     await inference(silentWav(), undefined, undefined, 30_000)
@@ -165,29 +118,6 @@ export function stopLocalStt(): void {
   const child = proc
   proc = null
   child?.kill()
-}
-
-async function download(url: string, dest: string, onProgress: (done: number, total: number) => void): Promise<void> {
-  const res = await net.fetch(url)
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}): ${url.split('/').pop()}`)
-  const total = Number(res.headers.get('content-length')) || 0
-  const tmp = dest + '.part'
-  const out = createWriteStream(tmp)
-  const reader = res.body.getReader()
-  let done = 0
-  try {
-    for (;;) {
-      const { value, done: end } = await reader.read()
-      if (end) break
-      done += value.length
-      if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()))
-      onProgress(done, total)
-    }
-  } finally {
-    await new Promise<void>((r) => out.end(r))
-  }
-  if (total && done < total) throw new Error('Download was cut off. Please try again.')
-  renameSync(tmp, dest)
 }
 
 /** Downloads whisper.cpp and a model, unpacks them and starts the server. */
@@ -220,16 +150,13 @@ export async function installLocalStt(): Promise<void> {
           state: 'installing',
           gpu,
           model: '',
-          message: `Downloading ${step.label}… ${(done / 1e6).toFixed(0)}${total ? ` / ${(total / 1e6).toFixed(0)}` : ''} MB`,
+          message: `Downloading ${step.label}… ${mb(done)}${total ? ` / ${mb(total)}` : ''} MB`,
           progress: total ? done / total : undefined
         })
       )
       if (step.dest.endsWith('.zip')) {
         setStatus({ state: 'installing', message: 'Unpacking…', progress: undefined })
-        const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
-        const r = spawnSync(tar, ['-xf', step.dest, '-C', binDir()], { windowsHide: true })
-        if (r.status !== 0) throw new Error(`Could not unpack Whisper: ${r.stderr?.toString().slice(0, 200)}`)
-        rmSync(step.dest, { force: true })
+        unzip(step.dest, binDir())
       }
     }
   } catch (err) {

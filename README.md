@@ -83,6 +83,12 @@ GEMINI_API_KEY_ALICE=...
 
 Measured time to the first words of an answer: Groq 0.1–0.6 s, backups 0.7–1.5 s.
 
+### Local AI (last backup)
+
+If Groq, Cloudflare and Gemini are all busy or there is no internet, answers come from a small model on your own graphics card: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` with **Qwen3.5-4B** (Q4_K_M, 3 GB; CUDA 12.4 build, because CUDA 13 no longer supports GTX 10-series cards). It is slower and simpler than the cloud models but has no limit. It is installed from **Settings → Who listens and who answers** into `%LOCALAPPDATA%\BreakLanguageBarrier\llm`, and it is loaded only during a live session, so the graphics card's memory is free the rest of the time.
+
+**Settings → Who listens and who answers** shows both lists in order (main first, then backups), which ones are switched on, and which one is working right now. Each backup can be switched off there.
+
 ## Building an installer (.exe)
 
 ```bash
@@ -102,13 +108,15 @@ Obvious question ─► answer starts right away, in parallel with translation
 Question ─► smart model + CV/context + recent conversation ─► streamed answer (same language) + meaning + pronunciation
 ```
 
-Chat requests go to Groq first; when Groq is at its limit they go to Cloudflare, then Gemini. Requests go through Electron's network stack (HTTP/2, reused connections) and the connection is kept warm during a live session, so answers do not wait for a new handshake.
+Chat requests go to Groq first; when Groq is at its limit they go to Cloudflare, then Gemini, then the local AI. Requests go through Electron's network stack (HTTP/2, reused connections) and the connection is kept warm during a live session, so answers do not wait for a new handshake.
 
 | File | Purpose |
 |---|---|
 | `src/main/index.ts` | Window, overlay, system audio permission (loopback), hotkeys, IPC |
 | `src/main/groq.ts` | OpenAI-compatible client for Groq, Cloudflare and Gemini (retries, account failover, rate-limit tracking, errors) |
 | `src/main/whisper.ts` | Local Whisper: download, install, run `whisper-server`, transcribe |
+| `src/main/localLlm.ts` | Local AI (last backup): download, install, run `llama-server` during live sessions |
+| `src/main/aiStatus.ts` | Which engine is working now and which backups are resting |
 | `src/main/prompts.ts` | All AI prompts |
 | `src/main/ai.ts` | Transcribe, analyze, answer, explain, compose, summary; provider fallback |
 | `src/main/store.ts` | Settings, encrypted Groq accounts and backup keys |

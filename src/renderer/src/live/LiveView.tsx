@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PublicAccount, Settings } from '@shared/types'
+import type { ProviderId, PublicAccount, Settings } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { TitleBar } from '../components/TitleBar'
@@ -56,11 +56,14 @@ export function LiveView({
   session,
   settings,
   accounts,
+  answering,
   onBack
 }: {
   session: Session
   settings: Settings
   accounts: PublicAccount[]
+  /** Who writes answers right now: shown when it is a backup instead of Groq. */
+  answering: ProviderId
   onBack: () => void
 }) {
   const [tab, setTab] = useState<Tab>('transcript')
@@ -90,6 +93,16 @@ export function LiveView({
           </span>
         )}
         <span className="spacer" />
+        {answering !== 'groq' && (
+          <span
+            className="backup-chip"
+            title={`Groq is at its limit: answers come from ${
+              answering === 'local' ? 'the local AI on your graphics card' : answering === 'cloudflare' ? 'Cloudflare' : 'Gemini'
+            } until it refills`}
+          >
+            {answering === 'local' ? 'Local AI' : answering === 'cloudflare' ? 'Cloudflare' : 'Gemini'}
+          </span>
+        )}
         <LimitChip accounts={accounts} settings={settings} />
         <span className="live-actions no-drag">
           {active ? (
