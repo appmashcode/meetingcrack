@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ProviderId, PublicAccount, Settings } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
@@ -17,6 +17,20 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'say', label: 'Say it', icon: 'translate' },
   { id: 'phrases', label: 'Phrases', icon: 'chat' }
 ]
+
+const WIDE = '(min-width: 1100px)'
+
+/** True while the window is wide enough to show the transcript beside the answer. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE)
+    const onChange = (): void => setWide(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return wide
+}
 
 /** Five little bars that rise with the voice level. */
 function Wave({ level, speaking, label }: { level: number; speaking: boolean; label: string }) {
@@ -67,8 +81,11 @@ export function LiveView({
   onBack: () => void
 }) {
   const [tab, setTab] = useState<Tab>('transcript')
-  // Answers are what matter during a meeting: the transcript stays folded away until asked for.
-  const [dockOpen, setDockOpen] = useState(false)
+  // Answers are what matter during a meeting: in the small overlay the transcript stays folded
+  // away until asked for; in a big window there is room for it beside the answer.
+  const wide = useWide()
+  const [dockOpen, setDockOpen] = useState(wide)
+  useEffect(() => setDockOpen(wide), [wide])
   const { status, levels } = session
   const active = status === 'listening' || status === 'paused'
   const activeLineId = session.suggestions[session.activeIndex]?.lineId

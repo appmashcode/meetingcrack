@@ -12,7 +12,7 @@ export function AnswerPage({
   update: (patch: Partial<Settings>) => void
 }) {
   return (
-    <div className="page">
+    <div className="page two-col">
       <header className="page-head">
         <h2>Answer Controls</h2>
         <p className="muted">How answers are written, and which language you understand best.</p>

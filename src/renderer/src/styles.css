@@ -601,7 +601,28 @@ p {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 860px;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.page-mode {
+  max-width: 1100px;
+}
+/* Big windows: cards flow into two columns instead of leaving half the screen empty. */
+@media (min-width: 1500px) {
+  .page.two-col {
+    display: block;
+    columns: 2;
+    column-gap: 16px;
+    max-width: 1640px;
+  }
+  .page.two-col > * {
+    break-inside: avoid;
+    margin-bottom: 16px;
+  }
+  .page.two-col > .page-head {
+    column-span: all;
+  }
 }
 .page-head h2 {
   font-size: 22px;
@@ -1102,7 +1123,7 @@ p {
 }
 .answer-text {
   /* Big enough to read at a glance from a corner of the screen; grows with the window. */
-  font-size: clamp(18px, calc(3.4vw + 5px), 25px);
+  font-size: clamp(19px, calc(0.9vw + 15px), 28px);
   line-height: 1.55;
   font-weight: 500;
   color: var(--text);
@@ -2044,4 +2065,22 @@ input[type='range'] {
   min-width: 0;
   flex-shrink: 1;
   overflow: hidden;
+}
+
+/* Full-screen live view: answer on the left, transcript on the right, lines kept readable. */
+.answer > *,
+.sug-q .q-body {
+  max-width: 1050px;
+}
+@media (min-width: 1100px) {
+  .live-body:not(.dock-closed) {
+    flex-direction: row;
+  }
+  .live-body:not(.dock-closed) .live-main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .live-body:not(.dock-closed) .dock {
+    flex: 0 0 clamp(380px, 30vw, 560px);
+  }
 }

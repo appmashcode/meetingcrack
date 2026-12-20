@@ -234,7 +234,7 @@ export function SettingsPage({
   }, [])
 
   return (
-    <div className="page">
+    <div className="page two-col">
       <header className="page-head">
         <h2>Settings</h2>
         <p className="muted">API keys, audio, overlay and AI models.</p>

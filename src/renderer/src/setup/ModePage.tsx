@@ -61,7 +61,7 @@ export function ModePage({
   }
 
   return (
-    <div className="page">
+    <div className="page page-mode">
       <header className="page-head">
         <h2>Meeting Mode</h2>
         <p className="muted">Choose the meeting type and add context. Better context means better answers.</p>

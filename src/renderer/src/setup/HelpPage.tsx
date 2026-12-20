@@ -20,7 +20,7 @@ const TIPS = [
 
 export function HelpPage() {
   return (
-    <div className="page">
+    <div className="page two-col">
       <header className="page-head">
         <h2>Help & Hotkeys</h2>
         <p className="muted">How the app works and tips for better results.</p>
