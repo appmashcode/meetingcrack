@@ -3,7 +3,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { mergeSettings } from '@shared/defaults'
-import type { PublicAccount, PublicState, Settings } from '@shared/types'
+import type {
+  BackupProviderId,
+  LimitBucket,
+  ModelUsage,
+  PublicAccount,
+  PublicProvider,
+  PublicState,
+  Settings
+} from '@shared/types'
+import { getLocalSttStatus } from './whisper'
 
 interface SecretValue {
   encrypted: boolean
@@ -21,10 +30,20 @@ interface StoredAccount {
   invalid?: boolean
 }
 
+/** A backup AI provider used when every Groq account is busy. */
+interface StoredProvider {
+  key: SecretValue
+  /** Cloudflare only: the account the Workers AI token belongs to. */
+  accountId?: string
+}
+
 interface StoredData {
   settings: Settings
   accounts: StoredAccount[]
   activeId?: string
+  /** Latest Groq limits per account id, then per model. Not secret. */
+  usage: Record<string, Record<string, ModelUsage>>
+  providers: Partial<Record<BackupProviderId, StoredProvider>>
 }
 
 const file = (): string => join(app.getPath('userData'), 'settings.json')
@@ -57,13 +76,19 @@ function load(): StoredData {
       if (raw.apiKey?.value && accounts.length === 0) {
         accounts.push({ id: randomUUID(), label: 'Default', key: raw.apiKey })
       }
-      data = { settings: mergeSettings(raw.settings), accounts, activeId: raw.activeId ?? accounts[0]?.id }
+      data = {
+        settings: mergeSettings(raw.settings),
+        accounts,
+        activeId: raw.activeId ?? accounts[0]?.id,
+        usage: raw.usage && typeof raw.usage === 'object' ? raw.usage : {},
+        providers: raw.providers && typeof raw.providers === 'object' ? raw.providers : {}
+      }
       return data
     }
   } catch (err) {
     console.error('Could not read settings, starting fresh:', err)
   }
-  data = { settings: mergeSettings({}), accounts: [] }
+  data = { settings: mergeSettings({}), accounts: [], usage: {}, providers: {} }
   return data
 }
 
@@ -119,6 +144,7 @@ export function addAccount(label: string, key: string): boolean {
 export function removeAccount(id: string): void {
   const d = load()
   d.accounts = d.accounts.filter((a) => a.id !== id)
+  delete d.usage[id]
   if (d.activeId === id) {
     d.activeId = (d.accounts.find((a) => !a.invalid && !isLimited(a)) ?? d.accounts.find((a) => !a.invalid) ?? d.accounts[0])?.id
   }
@@ -163,6 +189,65 @@ export function onKeyFailed(key: string, waitMs: number, status: number): { key:
   return { key: decrypt(next.key), message: `"${failed.label}" ${why}. Switched to "${next.label}".` }
 }
 
+let usageSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Saves the limits Groq just reported for a model. Returns false for an unknown key. */
+export function recordUsage(key: string, model: string, info: { requests?: LimitBucket; tokens?: LimitBucket }): boolean {
+  const d = load()
+  const account = d.accounts.find((a) => decrypt(a.key) === key)
+  if (!account) return false
+  const byModel = (d.usage[account.id] ??= {})
+  byModel[model] = { ...byModel[model], ...stripUndefined(info), model, at: Date.now() }
+  // Limits change on every request: write them to disk at most every few seconds.
+  if (!usageSaveTimer) {
+    usageSaveTimer = setTimeout(() => {
+      usageSaveTimer = null
+      persist()
+    }, 3000)
+  }
+  return true
+}
+
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
+}
+
+/** True while at least one Groq account is neither rejected nor rate-limited. */
+export function groqAvailable(): boolean {
+  return load().accounts.some((a) => !a.invalid && !isLimited(a) && decrypt(a.key))
+}
+
+export interface ProviderCreds {
+  key: string
+  accountId?: string
+}
+
+/** Decrypted credentials of a backup provider, or null when it is not set up. */
+export function getProvider(id: BackupProviderId): ProviderCreds | null {
+  const p = load().providers[id]
+  const key = decrypt(p?.key)
+  if (!key || (id === 'cloudflare' && !p?.accountId)) return null
+  return { key, accountId: p?.accountId }
+}
+
+export function setProvider(id: BackupProviderId, creds: ProviderCreds | null): void {
+  const d = load()
+  if (creds?.key.trim()) {
+    d.providers[id] = { key: encrypt(creds.key.trim()), accountId: creds.accountId?.trim() || undefined }
+  } else {
+    delete d.providers[id]
+  }
+  persist()
+}
+
+/** Decrypted keys of the accounts Groq has not rejected, for checking their limits. */
+export function usableAccountKeys(): string[] {
+  return load()
+    .accounts.filter((a) => !a.invalid)
+    .map((a) => decrypt(a.key))
+    .filter(Boolean)
+}
+
 /** Imports GROQ_API_KEY and GROQ_API_KEY_<NAME> environment variables as accounts. */
 export function importEnvAccounts(): void {
   const d = load()
@@ -177,6 +262,41 @@ export function importEnvAccounts(): void {
   }
 }
 
+/**
+ * Imports backup providers from GEMINI_API_KEY[_<NAME>] and the matching pair
+ * CLOUDFLARE_ACCOUNT_ID[_<NAME>] + CLOUDFLARE_API_TOKEN[_<NAME>]. Never overwrites a key set in the app.
+ */
+export function importEnvProviders(): void {
+  const env = process.env
+  const byPrefix = (prefix: string): [string, string][] =>
+    Object.entries(env)
+      .filter(([k, v]) => (k === prefix || k.startsWith(prefix + '_')) && v?.trim())
+      .map(([k, v]) => [k.slice(prefix.length), v!.trim()] as [string, string])
+      .sort(([a], [b]) => a.localeCompare(b))
+  if (!load().providers.gemini) {
+    const gemini = byPrefix('GEMINI_API_KEY')[0]
+    if (gemini) setProvider('gemini', { key: gemini[1] })
+  }
+  if (!load().providers.cloudflare) {
+    for (const [suffix, token] of byPrefix('CLOUDFLARE_API_TOKEN')) {
+      const accountId = env[`CLOUDFLARE_ACCOUNT_ID${suffix}`]?.trim()
+      if (accountId) {
+        setProvider('cloudflare', { key: token, accountId })
+        break
+      }
+    }
+  }
+}
+
+const hintOf = (k: string): string => (k ? `${k.slice(0, 4)}…${k.slice(-4)}` : '')
+
+function publicProviders(): PublicProvider[] {
+  return (['cloudflare', 'gemini'] as BackupProviderId[]).map((id) => {
+    const p = getProvider(id)
+    return { id, configured: !!p, hint: p ? hintOf(p.key) : '', accountHint: p?.accountId ? hintOf(p.accountId) : '' }
+  })
+}
+
 export function getPublicState(): PublicState {
   const active = activeAccount()
   const key = getApiKey()
@@ -185,16 +305,19 @@ export function getPublicState(): PublicState {
     return {
       id: a.id,
       label: a.label,
-      hint: k ? `${k.slice(0, 4)}…${k.slice(-4)}` : '',
+      hint: hintOf(k),
       active: a.id === active?.id,
       limitedUntil: isLimited(a) ? a.limitedUntil : undefined,
-      invalid: !!a.invalid
+      invalid: !!a.invalid,
+      usage: Object.values(load().usage[a.id] ?? {})
     }
   })
   return {
     settings: getSettings(),
     hasApiKey: key.length > 0,
-    apiKeyHint: key ? `${key.slice(0, 4)}…${key.slice(-4)}` : '',
-    accounts
+    apiKeyHint: hintOf(key),
+    accounts,
+    providers: publicProviders(),
+    localStt: getLocalSttStatus()
   }
 }

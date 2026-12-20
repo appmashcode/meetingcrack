@@ -55,11 +55,30 @@ export interface Settings {
   smartModel: string
   /** Write answers with the fast model: noticeably quicker, a little less polished. */
   turboAnswers: boolean
+  /** Transcribe on this computer with local Whisper when it is installed (free, no limits). */
+  localStt: boolean
   overlayPosition: OverlayPosition
   overlayOpacity: number
   hideFromScreenShare: boolean
   profile: Profile
   contexts: MeetingContexts
+}
+
+/** One limit Groq reported for a model, e.g. requests per day or tokens per minute. */
+export interface LimitBucket {
+  limit: number
+  remaining: number
+  /** Time until the bucket is full again, in ms, measured at `at`. */
+  resetMs: number
+}
+
+/** The latest limits Groq reported for one model on one account. */
+export interface ModelUsage {
+  model: string
+  /** When Groq reported these numbers (epoch ms). */
+  at: number
+  requests?: LimitBucket
+  tokens?: LimitBucket
 }
 
 /** A Groq account as the renderer sees it: only a hint of the key, never the key. */
@@ -72,6 +91,31 @@ export interface PublicAccount {
   limitedUntil?: number
   /** Groq rejected this key. */
   invalid: boolean
+  usage: ModelUsage[]
+}
+
+export type BackupProviderId = 'gemini' | 'cloudflare'
+
+/** A backup AI provider as the renderer sees it. */
+export interface PublicProvider {
+  id: BackupProviderId
+  configured: boolean
+  hint: string
+  /** Cloudflare: hint of the account id. */
+  accountHint: string
+}
+
+export type LocalSttState = 'missing' | 'installing' | 'starting' | 'ready' | 'error'
+
+/** Local Whisper (speech-to-text on this computer). */
+export interface LocalSttStatus {
+  state: LocalSttState
+  /** Progress text while installing or starting, or the error. */
+  message: string
+  /** 0-1 while downloading. */
+  progress?: number
+  gpu: boolean
+  model: string
 }
 
 /** What the renderer sees: the API key itself never leaves the main process. */
@@ -80,6 +124,8 @@ export interface PublicState {
   hasApiKey: boolean
   apiKeyHint: string
   accounts: PublicAccount[]
+  providers: PublicProvider[]
+  localStt: LocalSttStatus
 }
 
 export interface TranscriptLine {
@@ -107,11 +153,15 @@ export interface PronunciationTip {
 export interface TranscribeRequest {
   audio: ArrayBuffer
   speaker: Speaker
+  /** What was said just before, so Whisper keeps names and terms consistent. */
+  prompt?: string
 }
 
 export interface TranscribeResult {
   text: string
   language: string
+  /** Which engine heard it: 'local' (Whisper on this PC) or 'groq'. */
+  engine?: 'local' | 'groq'
 }
 
 export interface AnalyzeRequest {

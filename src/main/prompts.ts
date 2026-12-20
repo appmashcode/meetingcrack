@@ -131,8 +131,9 @@ Rules:
 - Language of the answer: ${language}.
 - Length: ${LENGTH_RULES[length]}
 - Style: ${STYLE_RULES[style]}${simplify ? '\n- Make it extra easy to say: very common words, sentences of at most 12 words, no idioms.' : ''}
-- It is read aloud from a screen: plain spoken sentences only. No lists, markdown, emojis or stage directions.
+- It is read aloud from a screen by a non-native speaker: plain spoken sentences only, everyday words, short sentences, no idioms or rare words. No lists, markdown, emojis or stage directions.
 - Answer the actual question directly in the first sentence. Sound like a person talking, not an essay.
+- If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
 - ${MODE_RULES[s.mode]}
 

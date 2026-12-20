@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { PublicState, Settings } from '@shared/types'
+import type { BackupProviderId, PublicState, Settings } from '@shared/types'
 import { CHAT_MODELS, STT_MODELS } from '@shared/defaults'
 import { listMicrophones } from '../audio/capture'
 import { Icon } from '../components/Icon'
 import { Card, Field, Segmented, Spinner, Toggle } from '../components/ui'
+import { estimate, formatAgo, formatDuration, modelRoles, useNow, type Estimate } from '../lib/limits'
 
 const GROQ_KEYS_URL = 'https://console.groq.com/keys'
 
@@ -132,6 +133,240 @@ function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: Publi
   )
 }
 
+function Meter({ est, unit, per }: { est: Estimate; unit: string; per: string }) {
+  const pct = est.limit ? est.remaining / est.limit : 0
+  const level = pct <= 0.1 ? 'low' : pct <= 0.3 ? 'mid' : 'ok'
+  return (
+    <div className={`meter-row ${level}`}>
+      <div className="meter-text">
+        <span>
+          <b>{est.remaining.toLocaleString()}</b> / {est.limit.toLocaleString()} {unit} left {per}
+        </span>
+        <span className="muted">{est.fullIn > 0 ? `full in ${formatDuration(est.fullIn)}` : 'full'}</span>
+      </div>
+      <div className="meter-track">
+        <span style={{ width: `${Math.round(pct * 100)}%` }} />
+      </div>
+    </div>
+  )
+}
+
+/** Remaining Groq limits for every account and every model the app uses. */
+function LimitsCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
+  const now = useNow()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const roles = modelRoles(state.settings)
+  const accounts = state.accounts.filter((a) => !a.invalid)
+
+  const refresh = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    const res = await window.api.refreshUsage()
+    onState(res.state)
+    setError(res.error)
+    setBusy(false)
+  }
+
+  return (
+    <Card
+      title="Groq limits"
+      icon={<Icon name="gauge" />}
+      subtitle="Updated after every request. Groq refills limits gradually, so the numbers climb back over time."
+    >
+      {accounts.length === 0 && <p className="muted">Add a Groq account to see its limits.</p>}
+      {accounts.map((a) => (
+        <div key={a.id} className="limits-account">
+          <div className="limits-head">
+            <b>{a.label}</b>
+            {a.active && <span className="badge">Active</span>}
+          </div>
+          {roles.map(({ model, role }) => {
+            const u = a.usage.find((x) => x.model === model)
+            return (
+              <div key={model} className="limits-model">
+                <div className="limits-model-head">
+                  <span className="limits-role">{role}</span>
+                  <code>{model}</code>
+                  <span className="spacer" />
+                  <span className="muted small">{u ? formatAgo(u.at, now) : 'not checked yet'}</span>
+                </div>
+                {u?.requests && <Meter est={estimate(u.requests, u.at, now)} unit="requests" per="today" />}
+                {u?.tokens && <Meter est={estimate(u.tokens, u.at, now)} unit="tokens" per="this minute" />}
+              </div>
+            )
+          })}
+        </div>
+      ))}
+      <div className="limits-foot">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void refresh()} disabled={busy || !accounts.length}>
+          {busy ? <Spinner small /> : <Icon name="refresh" size={14} />} Check now
+        </button>
+        <span className="hint">Uses 1 request of each model's limit per account.</span>
+      </div>
+      {error && <p className="msg err">{error}</p>}
+    </Card>
+  )
+}
+
+/** Speech-to-text on this computer: free and without limits. */
+function LocalSttCard({ state, update }: { state: PublicState; update: (patch: Partial<Settings>) => void }) {
+  const st = state.localStt
+  const on = state.settings.localStt
+  const busy = st.state === 'installing' || st.state === 'starting'
+  const statusText =
+    st.state === 'ready'
+      ? `Running on ${st.gpu ? 'your graphics card (GPU)' : 'the processor (CPU)'} · ${st.model}`
+      : st.state === 'missing'
+        ? 'Not installed yet. Until then Groq does the listening.'
+        : st.message
+  return (
+    <Card
+      title="Speech recognition"
+      icon={<Icon name="mic" />}
+      subtitle="Local Whisper hears the meeting on this computer: free, private and with no daily limit. Groq takes over if it ever stops."
+    >
+      <Toggle
+        label="Use local Whisper"
+        hint="Recommended. Saves your Groq limit for answers."
+        checked={on}
+        onChange={(v) => update({ localStt: v })}
+      />
+      <div className={`stt-status ${st.state}`}>
+        <span className="account-dot" />
+        <span>{statusText}</span>
+        <span className="spacer" />
+        {(st.state === 'missing' || st.state === 'error') && on && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void window.api.installLocalStt()}>
+            {st.state === 'error' ? 'Try again' : st.gpu ? 'Install (1.3 GB)' : 'Install (200 MB)'}
+          </button>
+        )}
+        {busy && <Spinner small />}
+      </div>
+      {st.state === 'installing' && st.progress !== undefined && (
+        <div className="meter-track">
+          <span style={{ width: `${Math.round(st.progress * 100)}%` }} />
+        </div>
+      )}
+    </Card>
+  )
+}
+
+const BACKUPS: { id: BackupProviderId; name: string; url: string; keyHint: string; needsAccount: boolean }[] = [
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare Workers AI',
+    url: 'https://dash.cloudflare.com/profile/api-tokens',
+    keyHint: 'API token',
+    needsAccount: true
+  },
+  { id: 'gemini', name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', keyHint: 'API key', needsAccount: false }
+]
+
+/** Free providers that answer when every Groq account is at its limit. */
+function BackupCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
+  const [editing, setEditing] = useState<BackupProviderId | null>(null)
+  const [key, setKey] = useState('')
+  const [account, setAccount] = useState('')
+  const [busy, setBusy] = useState<BackupProviderId | null>(null)
+  const [msg, setMsg] = useState<{ id: BackupProviderId; text: string; ok: boolean } | null>(null)
+
+  const test = async (id: BackupProviderId): Promise<void> => {
+    setBusy(id)
+    setMsg(null)
+    const res = await window.api.testProvider(id)
+    setBusy(null)
+    setMsg({ id, ...(res.ok ? { text: 'Works ✓', ok: true } : { text: res.error, ok: false }) })
+  }
+
+  const save = async (id: BackupProviderId): Promise<void> => {
+    onState(await window.api.setProvider(id, key.trim(), account.trim()))
+    setEditing(null)
+    setKey('')
+    setAccount('')
+    await test(id)
+  }
+
+  return (
+    <Card
+      title="Backup AI (free)"
+      icon={<Icon name="sparkle" />}
+      subtitle="When every Groq account is at its limit, answers come from these instead, in this order. Keys are stored encrypted."
+    >
+      <div className="accounts">
+        {BACKUPS.map((b) => {
+          const p = state.providers.find((x) => x.id === b.id)
+          return (
+            <div key={b.id}>
+              <div className={`account-row${p?.configured ? ' ready' : ''}`}>
+                <span className="account-dot" />
+                <b>{b.name}</b>
+                {p?.configured && <code>{p.hint}</code>}
+                <span className="account-status">{p?.configured ? 'Ready' : 'Not set up'}</span>
+                <span className="spacer" />
+                {p?.configured && (
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => void test(b.id)}>
+                    {busy === b.id ? <Spinner small /> : 'Test'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setEditing(editing === b.id ? null : b.id)}
+                >
+                  {p?.configured ? 'Change' : 'Add'}
+                </button>
+                {p?.configured && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => onState(await window.api.setProvider(b.id, ''))}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              {editing === b.id && (
+                <div className="key-input">
+                  {b.needsAccount && (
+                    <input
+                      className="account-label"
+                      value={account}
+                      placeholder="Account ID"
+                      onChange={(e) => setAccount(e.target.value)}
+                      spellCheck={false}
+                    />
+                  )}
+                  <input
+                    type="password"
+                    value={key}
+                    placeholder={b.keyHint}
+                    onChange={(e) => setKey(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!key.trim() || (b.needsAccount && !account.trim())}
+                    onClick={() => void save(b.id)}
+                  >
+                    Save & Test
+                  </button>
+                  <button type="button" className="link" onClick={() => window.api.openExternal(b.url)}>
+                    Get one <Icon name="external" size={13} />
+                  </button>
+                </div>
+              )}
+              {msg?.id === b.id && <p className={`msg ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</p>}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
+
 export function SettingsPage({
   state,
   onState,
@@ -163,6 +398,9 @@ export function SettingsPage({
       </header>
 
       <ApiKeyCard state={state} onState={onState} />
+      <LocalSttCard state={state} update={update} />
+      <BackupCard state={state} onState={onState} />
+      <LimitsCard state={state} onState={onState} />
 
       <Card title="Audio" icon={<Icon name="mic" />}>
         <p className="hint block">
@@ -224,7 +462,7 @@ export function SettingsPage({
 
       <Card title="AI Models (Groq)" icon={<Icon name="sparkle" />} subtitle="The defaults are fine. If you hit the limit, pick a smaller model.">
         <div className="grid-3">
-          <Field label="Speech-to-Text">
+          <Field label="Speech-to-Text" hint="Used when local Whisper is off or busy">
             <select value={s.sttModel} onChange={(e) => update({ sttModel: e.target.value })}>
               {STT_MODELS.map((m) => (
                 <option key={m}>{m}</option>

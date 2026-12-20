@@ -4,6 +4,8 @@ import type {
   AnswerDelta,
   AnswerRequest,
   ApiResult,
+  BackupProviderId,
+  LocalSttStatus,
   ExtrasRequest,
   ExtrasResult,
   ComposeRequest,
@@ -12,6 +14,7 @@ import type {
   ExplainResult,
   HotkeyAction,
   ImportedFile,
+  PublicAccount,
   PublicState,
   Settings,
   SummaryRequest,
@@ -26,8 +29,15 @@ export interface Api {
   addAccount(label: string, key: string): Promise<PublicState>
   removeAccount(id: string): Promise<PublicState>
   activateAccount(id: string): Promise<PublicState>
+  refreshUsage(): Promise<{ state: PublicState; error: string | null }>
+  onUsageChanged(cb: (accounts: PublicAccount[]) => void): () => void
   onAccountsChanged(cb: (d: { state: PublicState; message: string }) => void): () => void
   testApiKey(key?: string): Promise<ApiResult<null>>
+  /** Saves (or with an empty key removes) a backup provider. */
+  setProvider(id: BackupProviderId, key: string, accountId?: string): Promise<PublicState>
+  testProvider(id: BackupProviderId): Promise<ApiResult<null>>
+  installLocalStt(): Promise<void>
+  onLocalSttStatus(cb: (s: LocalSttStatus) => void): () => void
   importFile(): Promise<ApiResult<ImportedFile | null>>
 
   transcribe(req: TranscribeRequest): Promise<ApiResult<TranscribeResult>>

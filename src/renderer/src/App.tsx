@@ -6,7 +6,14 @@ import { LiveView } from './live/LiveView'
 import { SetupView, type SetupTab } from './setup/SetupView'
 import { DEFAULT_SETTINGS } from '@shared/defaults'
 
-const EMPTY_STATE: PublicState = { settings: DEFAULT_SETTINGS, hasApiKey: false, apiKeyHint: '', accounts: [] }
+const EMPTY_STATE: PublicState = {
+  settings: DEFAULT_SETTINGS,
+  hasApiKey: false,
+  apiKeyHint: '',
+  accounts: [],
+  providers: [],
+  localStt: { state: 'missing', message: '', gpu: false, model: '' }
+}
 
 export default function App() {
   const [state, setState] = useState<PublicState | null>(null)
@@ -54,7 +61,18 @@ export default function App() {
   )
 
   // The main process switched Groq accounts after a rate limit.
-  useEffect(() => window.api.onAccountsChanged((d) => setState(d.state)), [])
+  // Only take the account part: settings in the renderer may be newer than the saved ones.
+  useEffect(
+    () =>
+      window.api.onAccountsChanged(({ state: next }) =>
+        setState((prev) =>
+          prev ? { ...prev, accounts: next.accounts, hasApiKey: next.hasApiKey, apiKeyHint: next.apiKeyHint } : next
+        )
+      ),
+    []
+  )
+  useEffect(() => window.api.onUsageChanged((accounts) => setState((prev) => (prev ? { ...prev, accounts } : prev))), [])
+  useEffect(() => window.api.onLocalSttStatus((localStt) => setState((prev) => (prev ? { ...prev, localStt } : prev))), [])
 
   const session = useSession((state ?? EMPTY_STATE).settings, updateSettings, flushSettings)
 
@@ -110,7 +128,14 @@ export default function App() {
   }
 
   if (view === 'live') {
-    return <LiveView session={session} settings={state.settings} onBack={() => void goLive(false)} />
+    return (
+      <LiveView
+        session={session}
+        settings={state.settings}
+        accounts={state.accounts}
+        onBack={() => void goLive(false)}
+      />
+    )
   }
 
   return (

@@ -7,12 +7,26 @@ const api: Api = {
   addAccount: (label, key) => ipcRenderer.invoke('account:add', label, key),
   removeAccount: (id) => ipcRenderer.invoke('account:remove', id),
   activateAccount: (id) => ipcRenderer.invoke('account:activate', id),
+  refreshUsage: () => ipcRenderer.invoke('usage:refresh'),
+  onUsageChanged: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof cb>[0]): void => cb(d)
+    ipcRenderer.on('usage-changed', listener)
+    return () => ipcRenderer.removeListener('usage-changed', listener)
+  },
   onAccountsChanged: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof cb>[0]): void => cb(d)
     ipcRenderer.on('accounts-changed', listener)
     return () => ipcRenderer.removeListener('accounts-changed', listener)
   },
   testApiKey: (key) => ipcRenderer.invoke('key:test', key),
+  setProvider: (id, key, accountId) => ipcRenderer.invoke('provider:set', id, key, accountId),
+  testProvider: (id) => ipcRenderer.invoke('provider:test', id),
+  installLocalStt: () => ipcRenderer.invoke('stt:install'),
+  onLocalSttStatus: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, d: Parameters<typeof cb>[0]): void => cb(d)
+    ipcRenderer.on('stt-status', listener)
+    return () => ipcRenderer.removeListener('stt-status', listener)
+  },
   importFile: () => ipcRenderer.invoke('file:import'),
 
   transcribe: (req) => ipcRenderer.invoke('ai:transcribe', req),

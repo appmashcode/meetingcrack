@@ -16,7 +16,19 @@ import type {
   TranscribeRequest,
   TranscribeResult
 } from '@shared/types'
-import { chatJson, chatStream, testKey, transcribe as groqTranscribe } from './groq'
+import {
+  CancelledError,
+  chatJson,
+  chatStream,
+  GroqError,
+  groqTarget,
+  PROVIDER_NAMES,
+  testKey,
+  transcribe as groqTranscribe,
+  type ChatMessage,
+  type ProviderId,
+  type Target
+} from './groq'
 import {
   analyzePrompt,
   answerPrompt,
@@ -25,7 +37,113 @@ import {
   extrasPrompt,
   summaryPrompt
 } from './prompts'
-import { getApiKey, getSettings } from './store'
+import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
+import { localSttReady, transcribeLocal } from './whisper'
+
+// ---------- providers: Groq first, then free backups when Groq is busy ----------
+
+type Role = 'fast' | 'smart'
+
+/**
+ * Models on the backup providers, picked for speed: measured first words ~0.3-0.5 s on
+ * Cloudflare gpt-oss-20b and ~0.5-0.8 s on Gemini Flash-Lite (Cloudflare's 120b took ~2 s).
+ */
+const BACKUP_MODELS: Record<'cloudflare' | 'gemini', Record<Role, string>> = {
+  cloudflare: { fast: '@cf/openai/gpt-oss-20b', smart: '@cf/openai/gpt-oss-20b' },
+  gemini: { fast: 'gemini-3.1-flash-lite', smart: 'gemini-3.1-flash-lite' }
+}
+
+/** Providers that just failed are skipped until this time, so no request waits on them. */
+const cooldown = new Map<ProviderId, number>()
+
+function backupTargets(role: Role, ignoreCooldown = false): Target[] {
+  const list: Target[] = []
+  const now = ignoreCooldown ? Infinity : Date.now()
+  const cf = getProvider('cloudflare')
+  if (cf && (cooldown.get('cloudflare') ?? 0) <= now) {
+    list.push({
+      provider: 'cloudflare',
+      base: `https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1`,
+      apiKey: cf.key,
+      model: BACKUP_MODELS.cloudflare[role]
+    })
+  }
+  const gm = getProvider('gemini')
+  if (gm && (cooldown.get('gemini') ?? 0) <= now) {
+    list.push({
+      provider: 'gemini',
+      base: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      apiKey: gm.key,
+      model: BACKUP_MODELS.gemini[role]
+    })
+  }
+  return list
+}
+
+/** Where to send a chat request, best first. */
+function targets(model: string, role: Role): Target[] {
+  const backups = backupTargets(role)
+  const key = getApiKey()
+  // When every Groq account is known to be limited, go straight to a backup: no wasted round trip.
+  const useGroq = key && (groqAvailable() || backups.length === 0)
+  return [...(useGroq ? [groqTarget(key, model, backups.length > 0)] : []), ...backups]
+}
+
+let notify: (message: string) => void = () => undefined
+let lastProvider: ProviderId = 'groq'
+
+/** Receives a short message whenever answers start coming from a different provider. */
+export function setProviderNotice(fn: (message: string) => void): void {
+  notify = fn
+}
+
+function used(provider: ProviderId): void {
+  if (provider === lastProvider) return
+  const before = lastProvider
+  lastProvider = provider
+  notify(
+    provider === 'groq'
+      ? 'Back on Groq.'
+      : `${PROVIDER_NAMES[before]} is busy: using ${PROVIDER_NAMES[provider]} for now.`
+  )
+}
+
+/**
+ * Runs a chat call on the first provider that works. A provider that is rate-limited, down or
+ * rejects its key is put on cooldown and the next one is tried at once.
+ * `started` tells it a stream already showed text, after which switching would repeat words.
+ */
+async function withFallback<T>(
+  model: string,
+  role: Role,
+  run: (t: Target) => Promise<T>,
+  started: () => boolean = () => false
+): Promise<T> {
+  const list = targets(model, role)
+  if (!list.length) throw new GroqError('No AI key set. Add a Groq account in Settings.')
+  let firstError: unknown = null
+  for (const t of list) {
+    try {
+      const out = await run(t)
+      used(t.provider)
+      return out
+    } catch (err) {
+      if (err instanceof CancelledError || started()) throw err
+      firstError ??= err
+      const status = err instanceof GroqError ? err.status : 0
+      if (t.provider !== 'groq') {
+        // Bad key: leave it alone for a while. Limit or outage: try it again a little later.
+        cooldown.set(t.provider, Date.now() + (status === 401 || status === 403 ? 10 * 60_000 : 60_000))
+      }
+      console.warn(`[ai] ${t.provider} failed (${status}):`, err instanceof Error ? err.message : err)
+    }
+  }
+  throw firstError
+}
+
+function json<T>(model: string, role: Role, messages: ChatMessage[], opts: { temperature?: number; maxTokens?: number }): Promise<T> {
+  return withFallback(model, role, (t) => chatJson<T>(t, messages, opts))
+}
 
 /** Phrases Whisper is known to invent on silence or music. */
 const HALLUCINATIONS = new Set([
@@ -40,6 +158,14 @@ const HALLUCINATIONS = new Set([
   'bye',
   '.'
 ])
+
+/** On silence Whisper sometimes just repeats its prompt back: drop that. */
+function echoesPrompt(text: string, prompt?: string): boolean {
+  if (!prompt) return false
+  const norm = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const t = norm(text)
+  return t.length > 0 && norm(prompt).endsWith(t)
+}
 
 async function wrap<T>(fn: () => Promise<T>): Promise<ApiResult<T>> {
   try {
@@ -87,17 +213,33 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     const forced = MEETING_LANGUAGES.find((l) => l.name === s.meetingLanguage)
     // Only force the language for the other person; the user may speak their own language.
     const code = req.speaker === 'them' ? forced?.code : undefined
-    const out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code)
+    // Whisper copies the style and spelling of the prompt: recent words keep names and terms right.
+    const prompt = req.prompt?.slice(-220)
+    let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null
+    let engine: 'local' | 'groq' = 'local'
+    if (s.localStt && localSttReady()) {
+      out = await transcribeLocal(req.audio, code, prompt).catch((err) => {
+        console.warn('[stt] local Whisper failed, using Groq:', err instanceof Error ? err.message : err)
+        return null
+      })
+    }
+    if (!out) {
+      engine = 'groq'
+      out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
+    }
 
+    const seconds = Math.max(0, req.audio.byteLength - 44) / 32000
     const normalized = out.text.toLowerCase().replace(/[!?.,\s]+$/g, '').trim()
     const isNoise =
       !out.text ||
       out.noSpeechProb > 0.7 ||
-      (HALLUCINATIONS.has(normalized) && out.noSpeechProb > 0.15) ||
+      // Local Whisper does not report how sure it is that there was speech: drop these outright.
+      (HALLUCINATIONS.has(normalized) && (engine === 'local' || seconds < 1.5 || out.noSpeechProb > 0.15)) ||
       normalized.includes('amara.org')
     return {
-      text: isNoise ? '' : out.text,
-      language: forced && req.speaker === 'them' ? forced.name : languageName(out.language)
+      text: isNoise || echoesPrompt(out.text, prompt) ? '' : out.text,
+      language: forced && req.speaker === 'them' ? forced.name : languageName(out.language),
+      engine
     }
   })
 }
@@ -106,9 +248,9 @@ export function analyze(req: AnalyzeRequest): Promise<ApiResult<AnalyzeResult>> 
   return wrap(async () => {
     const s = getSettings()
     const [system, user] = analyzePrompt(s, req.text, req.language, req.history)
-    const r = await chatJson<Record<string, unknown>>(
-      getApiKey(),
+    const r = await json<Record<string, unknown>>(
       s.fastModel,
+      'fast',
       [
         { role: 'system', content: system },
         { role: 'user', content: user }
@@ -141,15 +283,25 @@ export function answer(
       req.style,
       req.simplify
     )
-    const text = await chatStream(
-      getApiKey(),
+    const messages: ChatMessage[] = [
+      { role: 'system', content: system },
+      { role: 'user', content: user }
+    ]
+    let sent = false
+    const text = await withFallback(
       s.turboAnswers ? s.fastModel : s.smartModel,
-      [
-        { role: 'system', content: system },
-        { role: 'user', content: user }
-      ],
-      onDelta,
-      { temperature: 0.5, maxTokens: 600, signal }
+      s.turboAnswers ? 'fast' : 'smart',
+      (t) =>
+        chatStream(
+          t,
+          messages,
+          (d) => {
+            sent = true
+            onDelta(d)
+          },
+          { temperature: 0.5, maxTokens: 600, signal }
+        ),
+      () => sent
     )
     const clean = text.trim().replace(/^["“]|["”]$/g, '').trim()
     if (!clean) throw new Error('The AI returned an empty answer. Please try again.')
@@ -162,9 +314,9 @@ export function answerExtras(req: ExtrasRequest): Promise<ApiResult<ExtrasResult
   return wrap(async () => {
     const s = getSettings()
     const [system, user] = extrasPrompt(s, req.answer, req.language)
-    const r = await chatJson<Record<string, unknown>>(
-      getApiKey(),
+    const r = await json<Record<string, unknown>>(
       s.fastModel,
+      'fast',
       [
         { role: 'system', content: system },
         { role: 'user', content: user }
@@ -181,13 +333,28 @@ export function warmup(): void {
   if (key) testKey(key).catch(() => undefined)
 }
 
+/** Checks a backup provider's key with a tiny request. */
+export async function testBackup(id: 'gemini' | 'cloudflare'): Promise<ApiResult<null>> {
+  return wrap(async () => {
+    const t = backupTargets('fast', true).find((x) => x.provider === id)
+    if (!t) throw new Error(`${PROVIDER_NAMES[id]} is not set up.`)
+    await chatJson<unknown>(t, [{ role: 'user', content: 'Reply with {"ok":true}' }], { maxTokens: 20 }).catch((err) => {
+      // A reply that is not JSON still proves the key works.
+      if (err instanceof GroqError && err.status === 0 && /read the AI response/.test(err.message)) return
+      throw err
+    })
+    cooldown.delete(id)
+    return null
+  })
+}
+
 export function explain(req: ExplainRequest): Promise<ApiResult<ExplainResult>> {
   return wrap(async () => {
     const s = getSettings()
     const [system, user] = explainPrompt(s, req.question, req.language, req.history)
-    const r = await chatJson<Record<string, unknown>>(
-      getApiKey(),
+    const r = await json<Record<string, unknown>>(
       s.smartModel,
+      'smart',
       [
         { role: 'system', content: system },
         { role: 'user', content: user }
@@ -210,9 +377,9 @@ export function compose(req: ComposeRequest): Promise<ApiResult<ComposeResult>> 
   return wrap(async () => {
     const s = getSettings()
     const [system, user] = composePrompt(s, req.input, req.language, req.history, req.style)
-    const r = await chatJson<Record<string, unknown>>(
-      getApiKey(),
+    const r = await json<Record<string, unknown>>(
       s.smartModel,
+      'smart',
       [
         { role: 'system', content: system },
         { role: 'user', content: user }
@@ -230,9 +397,9 @@ export function summarize(req: SummaryRequest): Promise<ApiResult<SummaryResult>
     if (!req.history.length) throw new Error('Nothing has been recorded yet.')
     const s = getSettings()
     const [system, user] = summaryPrompt(s, req.history)
-    const r = await chatJson<Record<string, unknown>>(
-      getApiKey(),
+    const r = await json<Record<string, unknown>>(
       s.smartModel,
+      'smart',
       [
         { role: 'system', content: system },
         { role: 'user', content: user }

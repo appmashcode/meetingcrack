@@ -13,21 +13,26 @@ import {
 import { existsSync, readFileSync } from 'fs'
 import { release } from 'os'
 import { join } from 'path'
-import type { AnswerRequest, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
+import type { AnswerRequest, BackupProviderId, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
 import { importTextFile } from './files'
-import { setLimitHandler, testKey } from './groq'
+import { probeLimits, setLimitHandler, setRateHandler, testKey } from './groq'
 import {
   addAccount,
   getApiKey,
   getPublicState,
   getSettings,
   importEnvAccounts,
+  importEnvProviders,
   onKeyFailed,
+  recordUsage,
   removeAccount,
   saveSettings,
-  setActiveAccount
+  setActiveAccount,
+  setProvider,
+  usableAccountKeys
 } from './store'
+import { installLocalStt, onLocalSttStatus, startLocalStt, stopLocalStt } from './whisper'
 
 let win: BrowserWindow | null = null
 let setupBounds: Rectangle | null = null
@@ -203,7 +208,10 @@ function registerHotkeys(): void {
 function registerIpc(): void {
   ipcMain.handle('state:get', () => getPublicState())
   ipcMain.handle('settings:save', (_e, next: Settings) => {
-    applyWindowSettings(saveSettings(next))
+    const saved = saveSettings(next)
+    applyWindowSettings(saved)
+    if (saved.localStt) void startLocalStt()
+    else stopLocalStt()
     return getPublicState()
   })
   ipcMain.handle('account:add', (_e, label: string, key: string) => {
@@ -218,6 +226,21 @@ function registerIpc(): void {
     setActiveAccount(String(id))
     return getPublicState()
   })
+  ipcMain.handle('usage:refresh', async () => {
+    const s = getSettings()
+    const models = [...new Set([s.sttModel, s.fastModel, s.smartModel])]
+    const errors: string[] = []
+    await Promise.all(
+      usableAccountKeys().flatMap((key) =>
+        models.map((model) =>
+          probeLimits(key, model).catch((err) => {
+            errors.push(err instanceof Error ? err.message : String(err))
+          })
+        )
+      )
+    )
+    return { state: getPublicState(), error: errors[0] ?? null }
+  })
   ipcMain.handle('key:test', async (_e, key?: string) => {
     try {
       await testKey(key?.trim() || getApiKey())
@@ -225,6 +248,15 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  })
+  ipcMain.handle('provider:set', (_e, id: BackupProviderId, key: string, accountId?: string) => {
+    if (id !== 'gemini' && id !== 'cloudflare') return getPublicState()
+    setProvider(id, key ? { key: String(key), accountId: accountId ? String(accountId) : undefined } : null)
+    return getPublicState()
+  })
+  ipcMain.handle('provider:test', (_e, id: BackupProviderId) => ai.testBackup(id))
+  ipcMain.handle('stt:install', () => {
+    void installLocalStt()
   })
   ipcMain.handle('file:import', () => importTextFile(win))
 
@@ -281,12 +313,28 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId('com.breaklanguagebarrier.copilot')
     loadDevEnv()
     importEnvAccounts()
+    importEnvProviders()
+    // Speech-to-text on this computer: load the model now so the first line is fast.
+    onLocalSttStatus((status) => win?.webContents.send('stt-status', status))
+    if (getSettings().localStt) void startLocalStt()
+    ai.setProviderNotice((message) =>
+      win?.webContents.send('accounts-changed', { state: getPublicState(), message })
+    )
     // When one Groq account hits its limit, move to the next and tell the UI.
     setLimitHandler((key, waitMs, status) => {
       const next = onKeyFailed(key, waitMs, status)
       // Without another account the request just waits and retries; the error, if any, says so.
       win?.webContents.send('accounts-changed', { state: getPublicState(), message: next?.message ?? '' })
       return next?.key ?? null
+    })
+    // Every Groq response carries the remaining limits: keep them and show them live.
+    let usageTimer: ReturnType<typeof setTimeout> | null = null
+    setRateHandler((key, model, info) => {
+      if (!recordUsage(key, model, info) || usageTimer) return
+      usageTimer = setTimeout(() => {
+        usageTimer = null
+        win?.webContents.send('usage-changed', getPublicState().accounts)
+      }, 300)
     })
     setupMediaPermissions()
     registerIpc()
@@ -296,7 +344,10 @@ if (!app.requestSingleInstanceLock()) {
     })
   })
 
-  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+    stopLocalStt()
+  })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })

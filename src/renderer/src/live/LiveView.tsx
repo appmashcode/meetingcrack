@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import type { Settings } from '@shared/types'
+import type { PublicAccount, Settings } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { TitleBar } from '../components/TitleBar'
+import { formatDuration, tightestLimit, useNow } from '../lib/limits'
 import { ComposerPanel } from './ComposerPanel'
 import { PhrasesPanel } from './PhrasesPanel'
 import { SuggestionCard } from './SuggestionCard'
@@ -31,17 +32,40 @@ function Wave({ level, speaking, label }: { level: number; speaking: boolean; la
   )
 }
 
+/** How many Groq requests are left today for the model that will run out first. */
+function LimitChip({ accounts, settings }: { accounts: PublicAccount[]; settings: Settings }) {
+  const now = useNow(15_000)
+  const limits = tightestLimit(accounts, settings, now)
+  if (!limits.length) return null
+  const first = limits[0]
+  const pct = first.est.remaining / first.est.limit
+  const level = pct <= 0.1 ? 'low' : pct <= 0.3 ? 'mid' : 'ok'
+  // Plenty left: nothing to look at. The chip only appears when the limit is getting low.
+  if (level === 'ok') return null
+  const title = limits
+    .map((l) => `${l.role}: ${l.est.remaining}/${l.est.limit} requests left today${l.est.fullIn ? `, full in ${formatDuration(l.est.fullIn)}` : ''}`)
+    .join('\n')
+  return (
+    <span className={`limit-chip ${level}`} title={title}>
+      <Icon name="gauge" size={13} /> {first.est.remaining} left
+    </span>
+  )
+}
+
 export function LiveView({
   session,
   settings,
+  accounts,
   onBack
 }: {
   session: Session
   settings: Settings
+  accounts: PublicAccount[]
   onBack: () => void
 }) {
   const [tab, setTab] = useState<Tab>('transcript')
-  const [dockOpen, setDockOpen] = useState(true)
+  // Answers are what matter during a meeting: the transcript stays folded away until asked for.
+  const [dockOpen, setDockOpen] = useState(false)
   const { status, levels } = session
   const active = status === 'listening' || status === 'paused'
   const activeLineId = session.suggestions[session.activeIndex]?.lineId
@@ -66,6 +90,7 @@ export function LiveView({
           </span>
         )}
         <span className="spacer" />
+        <LimitChip accounts={accounts} settings={settings} />
         <span className="live-actions no-drag">
           {active ? (
             <>
@@ -100,52 +125,53 @@ export function LiveView({
 
       <div className={`live-body ${dockOpen ? '' : 'dock-closed'}`}>
         <div className="live-main">
-          <SuggestionCard session={session} onCopy={copy} />
+          <SuggestionCard session={session} />
         </div>
 
         <div className="dock">
-          <div className="dock-tabs">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={dockOpen && tab === t.id ? 'active' : ''}
-                onClick={() => {
-                  setTab(t.id)
-                  setDockOpen(true)
-                }}
-              >
-                <Icon name={t.icon} size={14} /> {t.label}
-              </button>
-            ))}
-            <span className="spacer" />
-            <button
-              type="button"
-              className="dock-toggle"
-              onClick={() => setDockOpen((v) => !v)}
-              title={dockOpen ? 'Collapse' : 'Expand'}
-            >
-              <Icon name={dockOpen ? 'down' : 'up'} size={15} />
-            </button>
-          </div>
           {dockOpen ? (
-            <div className="tab-body">
-              {tab === 'transcript' && (
-                <TranscriptPanel
-                  lines={session.lines}
-                  activeLineId={activeLineId}
-                  onAnswer={(id) => session.answerLine(id)}
-                />
-              )}
-              {tab === 'say' && <ComposerPanel session={session} onCopy={copy} />}
-              {tab === 'phrases' && <PhrasesPanel onCopy={copy} />}
-            </div>
+            <>
+              <div className="dock-tabs">
+                {TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={tab === t.id ? 'active' : ''}
+                    onClick={() => setTab(t.id)}
+                  >
+                    <Icon name={t.icon} size={14} /> {t.label}
+                  </button>
+                ))}
+                <span className="spacer" />
+                <button type="button" className="dock-toggle" onClick={() => setDockOpen(false)} title="Hide">
+                  <Icon name="down" size={15} />
+                </button>
+              </div>
+              <div className="tab-body">
+                {tab === 'transcript' && (
+                  <TranscriptPanel
+                    lines={session.lines}
+                    activeLineId={activeLineId}
+                    onAnswer={(id) => session.answerLine(id)}
+                  />
+                )}
+                {tab === 'say' && <ComposerPanel session={session} onCopy={copy} />}
+                {tab === 'phrases' && <PhrasesPanel onCopy={copy} />}
+              </div>
+            </>
           ) : (
-            lastLine && (
-              <p className="dock-peek">
-                <b>{lastLine.speaker === 'them' ? 'Them' : 'You'}:</b> {lastLine.translation || lastLine.text}
-              </p>
-            )
+            <button type="button" className="dock-bar" onClick={() => setDockOpen(true)} title="Show transcript">
+              <span className="dock-peek">
+                {lastLine ? (
+                  <>
+                    <b>{lastLine.speaker === 'them' ? 'Them' : 'You'}:</b> {lastLine.translation || lastLine.text}
+                  </>
+                ) : (
+                  <span className="muted">Transcript</span>
+                )}
+              </span>
+              <Icon name="up" size={15} />
+            </button>
           )}
         </div>
       </div>

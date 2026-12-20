@@ -2,7 +2,6 @@ import type { PronunciationTip } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
-import { STYLE_OPTIONS } from '../lib/options'
 
 const LENGTHS = [
   { value: 'short', label: 'S', title: 'Short' },
@@ -24,7 +23,7 @@ export function Pronunciation({ tips }: { tips: PronunciationTip[] }) {
   )
 }
 
-export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: (text: string) => void }) {
+export function SuggestionCard({ session }: { session: Session }) {
   const { suggestions, activeIndex } = session
   const sug = suggestions[activeIndex]
 
@@ -160,18 +159,6 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
             </button>
           ))}
         </div>
-        <select
-          className="style-select"
-          value={sug.style}
-          onChange={(e) => session.setStyle(e.target.value as typeof sug.style)}
-          title="Answer style"
-        >
-          {STYLE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
         <span className="spacer" />
         <button
           type="button"
@@ -199,15 +186,6 @@ export function SuggestionCard({ session, onCopy }: { session: Session; onCopy: 
           onClick={() => session.regenerate({ simplify: false })}
         >
           <Icon name="refresh" size={16} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          title="Copy"
-          disabled={!result}
-          onClick={() => result && onCopy(result.answer)}
-        >
-          <Icon name="copy" size={16} />
         </button>
         <button
           type="button"

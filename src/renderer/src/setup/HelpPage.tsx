@@ -15,7 +15,7 @@ const TIPS = [
   'While the answer loads, start with the filler sentence on screen so there is no silence.',
   'If you do not understand a question, press Explain, or say "Could you repeat that?" from Phrases.',
   'Put the overlay at "Top center" so your eyes stay near the camera while reading.',
-  'If the Groq free limit runs out, pick a smaller model (llama-3.1-8b-instant) in Settings.'
+  'Groq counts limits per model and per account: check Settings → Groq limits, add another account, or use a different model.'
 ]
 
 export function HelpPage() {

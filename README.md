@@ -67,6 +67,22 @@ GROQ_API_KEY_BOB=gsk_...
 
 Each `GROQ_API_KEY_<NAME>` becomes an account called `<Name>`; a plain `GROQ_API_KEY` becomes "Default".
 
+### Local speech recognition (free, no limits)
+
+**Settings → Speech recognition → Install** downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a Whisper model to `%LOCALAPPDATA%\BreakLanguageBarrier\whisper` (about 1.3 GB with an NVIDIA GPU: CUDA build + `large-v3-turbo`; about 200 MB without: CPU build + `small`). The app then runs `whisper-server` on `127.0.0.1` and transcribes every line on your computer. On a GTX 1070 a line takes about 0.2–0.3 s, as fast as Groq, with no daily limit, so Groq's limit is left for answers. If local Whisper is off or fails, Groq Whisper takes over automatically.
+
+### Backup AI (free)
+
+When every Groq account is at its limit, translation and answers move to **Cloudflare Workers AI** (`gpt-oss-20b`), then **Google Gemini** (`gemini-3.1-flash-lite`), and back to Groq once its limit refills. Add them in **Settings → Backup AI**, or in `.env.local`:
+
+```
+CLOUDFLARE_ACCOUNT_ID_ALICE=...
+CLOUDFLARE_API_TOKEN_ALICE=...
+GEMINI_API_KEY_ALICE=...
+```
+
+Measured time to the first words of an answer: Groq 0.1–0.6 s, backups 0.7–1.5 s.
+
 ## Building an installer (.exe)
 
 ```bash
@@ -79,22 +95,23 @@ This creates `BreakLanguageBarrier-Setup-1.0.0.exe` in the `release/` folder, wh
 
 ```
 System audio (Them) ─┐
-                     ├─► VAD (cuts at pauses) ─► WAV ─► Groq Whisper ─► text + language
+                     ├─► VAD (cuts at pauses) ─► WAV ─► local Whisper (GPU) or Groq Whisper ─► text + language
 Mic (You) ───────────┘
 Their line ─► fast model: translation + "is this a question?"
 Obvious question ─► answer starts right away, in parallel with translation
 Question ─► smart model + CV/context + recent conversation ─► streamed answer (same language) + meaning + pronunciation
 ```
 
-Requests go through Electron's network stack (HTTP/2, reused connections) and the connection is kept warm during a live session, so answers do not wait for a new handshake.
+Chat requests go to Groq first; when Groq is at its limit they go to Cloudflare, then Gemini. Requests go through Electron's network stack (HTTP/2, reused connections) and the connection is kept warm during a live session, so answers do not wait for a new handshake.
 
 | File | Purpose |
 |---|---|
 | `src/main/index.ts` | Window, overlay, system audio permission (loopback), hotkeys, IPC |
-| `src/main/groq.ts` | Groq API client (retries, account failover, errors) |
+| `src/main/groq.ts` | OpenAI-compatible client for Groq, Cloudflare and Gemini (retries, account failover, rate-limit tracking, errors) |
+| `src/main/whisper.ts` | Local Whisper: download, install, run `whisper-server`, transcribe |
 | `src/main/prompts.ts` | All AI prompts |
-| `src/main/ai.ts` | Transcribe, analyze, answer, explain, compose, summary |
-| `src/main/store.ts` | Settings and encrypted Groq accounts |
+| `src/main/ai.ts` | Transcribe, analyze, answer, explain, compose, summary; provider fallback |
+| `src/main/store.ts` | Settings, encrypted Groq accounts and backup keys |
 | `src/main/files.ts` | CV/JD file import (PDF, DOCX, TXT) |
 | `src/renderer/src/audio/` | Audio capture, VAD segmenter, WAV encoder |
 | `src/renderer/src/hooks/useSession.ts` | All live session logic |
@@ -103,12 +120,13 @@ Requests go through Electron's network stack (HTTP/2, reused connections) and th
 
 ## Groq free limits
 
-The free tier has per-minute and per-day limits for each model. When a limit is reached, the app switches to another account if you added one, otherwise it shows a message. Ways to save:
+The free tier has per-day request limits and per-minute token limits, counted separately for each model and each account (at the time of writing: 100 requests a day per model, including Whisper). **Settings → Groq limits** shows what is left for every account and model, and the live overlay shows a small "N left" counter when the model that will run out first is getting low. When a limit is reached, the app switches to another account if you added one, otherwise it shows a message. Ways to save:
 
 - Add more than one Groq account in Settings.
 - Turn off **Answer Controls → "Detect questions and answer automatically"** and ask for answers only with `Ctrl+Shift+Space`.
-- Set the smart model to `llama-3.1-8b-instant` in Settings, or turn on **Turbo answers** (faster and higher limits, slightly weaker answers).
-- Turning off mic capture halves the Whisper requests.
+- Keep different models for translation and answers (the default: `openai/gpt-oss-20b` and `openai/gpt-oss-120b`), so each has its own daily limit. **Turbo answers** puts both on the fast model, which is quicker but shares one limit.
+- Install local Whisper: then speech recognition uses no Groq requests at all.
+- Add the free backups (Cloudflare, Gemini) so answers keep coming when Groq runs out.
 
 ## Tips
 

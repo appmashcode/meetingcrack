@@ -34,12 +34,8 @@ export const MEETING_LANGUAGES: { name: string; code: string }[] = [
 ]
 
 export const STT_MODELS = ['whisper-large-v3-turbo', 'whisper-large-v3']
-export const CHAT_MODELS = [
-  'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b'
-]
+// Groq retired the Llama 3.x chat models; these are the ones it serves now.
+export const CHAT_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']
 
 export const DEFAULT_SETTINGS: Settings = {
   nativeLanguage: 'Roman Urdu',
@@ -52,9 +48,11 @@ export const DEFAULT_SETTINGS: Settings = {
   captureMic: true,
   micDeviceId: 'default',
   sttModel: 'whisper-large-v3-turbo',
-  fastModel: 'llama-3.1-8b-instant',
-  smartModel: 'llama-3.3-70b-versatile',
+  // Two different models: Groq counts limits per model, so this doubles the daily room.
+  fastModel: 'openai/gpt-oss-20b',
+  smartModel: 'openai/gpt-oss-120b',
   turboAnswers: false,
+  localStt: true,
   overlayPosition: 'right',
   overlayOpacity: 1,
   hideFromScreenShare: true,
@@ -70,9 +68,15 @@ export const DEFAULT_SETTINGS: Settings = {
 export function mergeSettings(saved: unknown): Settings {
   const s = (saved && typeof saved === 'object' ? saved : {}) as Partial<Settings>
   const d = DEFAULT_SETTINGS
+  // A model saved earlier may have been retired by Groq since: fall back to the default.
+  const model = (value: unknown, list: string[], fallback: string): string =>
+    typeof value === 'string' && list.includes(value) ? value : fallback
   return {
     ...d,
     ...s,
+    sttModel: model(s.sttModel, STT_MODELS, d.sttModel),
+    fastModel: model(s.fastModel, CHAT_MODELS, d.fastModel),
+    smartModel: model(s.smartModel, CHAT_MODELS, d.smartModel),
     profile: { ...d.profile, ...(s.profile ?? {}) },
     contexts: {
       interview: { ...d.contexts.interview, ...(s.contexts?.interview ?? {}) },

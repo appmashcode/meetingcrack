@@ -426,8 +426,15 @@ export function useSession(
     async (speaker: Speaker, wav: ArrayBuffer) => {
       const id = uid()
       // Insert a placeholder now so lines stay in the order they were spoken.
-      setLines((prev) => [...prev, { id, speaker, text: '', language: '', ts: Date.now(), pending: true }])
-      const res = await window.api.transcribe({ audio: wav, speaker })
+      const now = Date.now()
+      // The last words of the conversation help Whisper spell names and technical terms the same way.
+      const prompt = linesRef.current
+        .filter((l) => l.text && now - l.ts < 90_000)
+        .slice(-2)
+        .map((l) => l.text)
+        .join(' ')
+      setLines((prev) => [...prev, { id, speaker, text: '', language: '', ts: now, pending: true }])
+      const res = await window.api.transcribe({ audio: wav, speaker, prompt: prompt || undefined })
       if (!res.ok || !res.data.text) {
         setLines((prev) => prev.filter((l) => l.id !== id))
         if (!res.ok) toast(res.error)
