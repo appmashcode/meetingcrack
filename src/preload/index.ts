@@ -38,6 +38,7 @@ const api: Api = {
   },
   explain: (req) => ipcRenderer.invoke('ai:explain', req),
   compose: (req) => ipcRenderer.invoke('ai:compose', req),
+  generateSkills: (req) => ipcRenderer.invoke('ai:skills', req),
   summary: (req) => ipcRenderer.invoke('ai:summary', req),
 
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
@@ -51,6 +52,8 @@ const api: Api = {
     return () => ipcRenderer.removeListener('window-maximized', listener)
   },
   close: () => ipcRenderer.invoke('window:close'),
+  setOpacity: (v: number) => ipcRenderer.invoke('window:opacity', v),
+  resetOverlayPlace: () => ipcRenderer.invoke('window:reset-place'),
   openExternal: (url) => ipcRenderer.invoke('open:external', url),
 
   onHotkey: (cb) => {

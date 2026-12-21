@@ -11,11 +11,13 @@ import type {
   ExtrasRequest,
   ExtrasResult,
   PronunciationTip,
+  SkillsRequest,
   SummaryRequest,
   SummaryResult,
   TranscribeRequest,
   TranscribeResult
 } from '@shared/types'
+import type { ListenerId } from '@shared/types'
 import {
   CancelledError,
   chatJson,
@@ -34,11 +36,12 @@ import {
   answerPrompt,
   composePrompt,
   explainPrompt,
+  skillsPrompt,
   extrasPrompt,
   summaryPrompt
 } from './prompts'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
-import { localLlmBase, localLlmReady } from './localLlm'
+import { getLocalLlmStatus, localLlmBase, localLlmReady } from './localLlm'
 import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
 import { localSttReady, transcribeLocal } from './whisper'
 
@@ -55,43 +58,59 @@ const BACKUP_MODELS: Record<'cloudflare' | 'gemini', Record<Role, string>> = {
   gemini: { fast: 'gemini-3.1-flash-lite', smart: 'gemini-3.1-flash-lite' }
 }
 
-/** Backups the user switched on, set up and not resting after a failure, in order. */
-function backupTargets(role: Role, only?: ProviderId): Target[] {
-  const on = getSettings().backups
-  const ok = (p: ProviderId): boolean => (only ? p === only : on[p as keyof typeof on] && !isResting(p))
-  const list: Target[] = []
-  const cf = getProvider('cloudflare')
-  if (cf && ok('cloudflare')) {
-    list.push({
-      provider: 'cloudflare',
-      base: `https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1`,
-      apiKey: cf.key,
-      model: BACKUP_MODELS.cloudflare[role]
-    })
+/** Where a backup provider is reached, if it is set up (and, for the local AI, loaded). */
+function providerTarget(p: Exclude<ProviderId, 'groq'>, role: Role): Target | null {
+  if (p === 'cloudflare') {
+    const cf = getProvider('cloudflare')
+    return cf
+      ? {
+          provider: 'cloudflare',
+          base: `https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1`,
+          apiKey: cf.key,
+          model: BACKUP_MODELS.cloudflare[role]
+        }
+      : null
   }
-  const gm = getProvider('gemini')
-  if (gm && ok('gemini')) {
-    list.push({
-      provider: 'gemini',
-      base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      apiKey: gm.key,
-      model: BACKUP_MODELS.gemini[role]
-    })
+  if (p === 'gemini') {
+    const gm = getProvider('gemini')
+    return gm
+      ? {
+          provider: 'gemini',
+          base: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          apiKey: gm.key,
+          model: BACKUP_MODELS.gemini[role]
+        }
+      : null
   }
-  // Last: the model on this computer. Only while it is loaded (during a live session).
-  if (localLlmReady() && ok('local')) {
-    list.push({ provider: 'local', base: localLlmBase(), apiKey: 'local', model: 'local' })
-  }
-  return list
+  // The model on this computer: only while it is loaded (during a live session).
+  return localLlmReady() ? { provider: 'local', base: localLlmBase(), apiKey: 'local', model: 'local' } : null
 }
 
-/** Where to send a chat request, best first. */
+/** The engine the user put first among those switched on: the one answers normally come from. */
+function mainProvider(): ProviderId | undefined {
+  const s = getSettings()
+  return s.answerOrder.find((p) => s.backups[p])
+}
+
+/** Where to send a chat request, in the order the user chose, skipping what is off, missing or resting. */
 function targets(model: string, role: Role): Target[] {
-  const backups = backupTargets(role)
-  const key = getApiKey()
-  // When every Groq account is known to be limited, go straight to a backup: no wasted round trip.
-  const useGroq = key && (groqAvailable() || backups.length === 0)
-  return [...(useGroq ? [groqTarget(key, model, backups.length > 0)] : []), ...backups]
+  const s = getSettings()
+  const list: Target[] = []
+  for (const p of s.answerOrder) {
+    if (!s.backups[p]) continue
+    if (p === 'groq') {
+      const key = getApiKey()
+      if (key) list.push(groqTarget(key, model, false))
+    } else if (!isResting(p)) {
+      const t = providerTarget(p, role)
+      if (t) list.push(t)
+    }
+  }
+  // When every Groq account is known to be limited, skip it: no wasted round trip.
+  const others = list.filter((t) => t.provider !== 'groq')
+  const out = groqAvailable() || others.length === 0 ? list : others
+  // Groq gives up at once on a limit when something else can take over.
+  return out.map((t, i) => (t.provider === 'groq' ? { ...t, failFast: i < out.length - 1 } : t))
 }
 
 /**
@@ -106,12 +125,22 @@ async function withFallback<T>(
   started: () => boolean = () => false
 ): Promise<T> {
   const list = targets(model, role)
-  if (!list.length) throw new GroqError('No AI key set. Add a Groq account in Settings.')
+  if (!list.length) {
+    const s = getSettings()
+    const local = getLocalLlmStatus()
+    throw new GroqError(
+      s.backups.local && local.state === 'missing'
+        ? 'The local AI is not installed, and the online engines are off. Install it, or turn on Groq, in Settings.'
+        : s.backups.local && local.state === 'error'
+          ? `The local AI could not start (${local.message}). Turn on Groq in Settings.`
+          : 'Every answer engine is off or not set up. Turn one on in Settings.'
+    )
+  }
   let firstError: unknown = null
   for (const t of list) {
     try {
       const out = await run(t)
-      markAnswered(t.provider)
+      markAnswered(t.provider, t.provider === mainProvider())
       return out
     } catch (err) {
       if (err instanceof CancelledError || started()) throw err
@@ -204,16 +233,24 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     // Whisper copies the style and spelling of the prompt: recent words keep names and terms right.
     const prompt = req.prompt?.slice(-220)
     let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null
-    let engine: 'local' | 'groq' = 'local'
-    if (s.localStt && localSttReady()) {
-      out = await transcribeLocal(req.audio, code, prompt).catch((err) => {
-        console.warn('[stt] local Whisper failed, using Groq:', err instanceof Error ? err.message : err)
-        return null
-      })
+    let engine: ListenerId = 'local'
+    let firstError: unknown = null
+    // Try the listeners in the order the user chose; the next one takes over if one fails.
+    for (const id of s.listenOrder) {
+      try {
+        if (id === 'local' && s.localStt && localSttReady()) out = await transcribeLocal(req.audio, code, prompt)
+        else if (id === 'groq' && s.groqStt && getApiKey()) out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
+        else continue
+        engine = id
+        break
+      } catch (err) {
+        firstError ??= err
+        console.warn(`[stt] ${id} failed:`, err instanceof Error ? err.message : err)
+      }
     }
     if (!out) {
-      engine = 'groq'
-      out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
+      if (firstError) throw firstError
+      throw new GroqError('Listening is off or not ready. Turn on Local Whisper or Groq Whisper in Settings.')
     }
 
     markListening(engine)
@@ -325,7 +362,7 @@ export function warmup(): void {
 /** Checks a backup with a tiny request. */
 export async function testBackup(id: 'gemini' | 'cloudflare' | 'local'): Promise<ApiResult<null>> {
   return wrap(async () => {
-    const t = backupTargets('fast', id)[0]
+    const t = providerTarget(id, 'fast')
     if (!t) throw new Error(id === 'local' ? 'The local AI is not loaded yet.' : `${PROVIDER_NAMES[id]} is not set up.`)
     await chatJson<unknown>(t, [{ role: 'user', content: 'Reply with {"ok":true}' }], { maxTokens: 20 }).catch((err) => {
       // A reply that is not JSON still proves the key works.
@@ -378,6 +415,33 @@ export function compose(req: ComposeRequest): Promise<ApiResult<ComposeResult>> 
     const text = str(r.text)
     if (!text) throw new Error('The AI returned an empty answer. Please try again.')
     return { text, meaning: str(r.meaning), pronunciation: tips(r.pronunciation, text) }
+  })
+}
+
+/** True when some engine can write a reply right now (switched on, set up and not resting). */
+export function canAnswer(): boolean {
+  return targets(getSettings().smartModel, 'smart').length > 0
+}
+
+/** Writes skills notes from the role alone (the CV is not used). */
+export function skills(req: SkillsRequest): Promise<ApiResult<{ text: string }>> {
+  return wrap(async () => {
+    const role = str(req.role)
+    if (!role) throw new Error('Pick your role first.')
+    const s = getSettings()
+    const [system, user] = skillsPrompt(role, str(req.name))
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.4, maxTokens: 900 }
+    )
+    const text = str(r.text).replace(/\*\*/g, '')
+    if (!text) throw new Error('The AI returned nothing. Please try again.')
+    return { text }
   })
 }
 

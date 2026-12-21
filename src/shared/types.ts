@@ -4,7 +4,8 @@ export type MeetingMode = 'interview' | 'standup' | 'client'
 export type AnswerLength = 'short' | 'medium' | 'long'
 export type AnswerStyle = 'simple' | 'professional' | 'friendly' | 'technical' | 'confident'
 export type Speaker = 'them' | 'you'
-export type OverlayPosition = 'top-center' | 'right'
+/** Where the meeting window sits: a wide bar along the top, small under the camera, or a side panel. */
+export type OverlayPosition = 'top-bar' | 'top-center' | 'right'
 
 export interface InterviewContext {
   cv: string
@@ -38,6 +39,12 @@ export interface Profile {
   role: string
 }
 
+/** Names and roles the user added, offered again in the dropdowns. */
+export interface SavedPeople {
+  names: string[]
+  roles: string[]
+}
+
 export interface Settings {
   /** Language the user understands best; translations and explanations use it. */
   nativeLanguage: string
@@ -57,11 +64,23 @@ export interface Settings {
   turboAnswers: boolean
   /** Transcribe on this computer with local Whisper when it is installed (free, no limits). */
   localStt: boolean
+  /** Groq Whisper may be used for listening. */
+  groqStt: boolean
+  /** Who listens, best first: the first one that is on and working is used. */
+  listenOrder: ListenerId[]
+  /** Which answer engines are switched on (the name is kept for older settings files). */
   backups: BackupSwitches
+  /** Who writes translations and answers, best first: the first one that is on and working is used. */
+  answerOrder: ProviderId[]
+  /** Open quietly in the tray when Windows starts. */
+  startWithWindows: boolean
+  /** The close button hides the app to the tray instead of quitting. */
+  closeToTray: boolean
   overlayPosition: OverlayPosition
   overlayOpacity: number
   hideFromScreenShare: boolean
   profile: Profile
+  saved: SavedPeople
   contexts: MeetingContexts
 }
 
@@ -100,8 +119,12 @@ export type BackupProviderId = 'gemini' | 'cloudflare'
 /** Everything that can write translations and answers, in the order they are tried. */
 export type ProviderId = 'groq' | 'cloudflare' | 'gemini' | 'local'
 
-/** Which backups the user allows. Groq is always first. */
+/** What can turn speech into text: Whisper on this computer, or Groq Whisper. */
+export type ListenerId = 'local' | 'groq'
+
+/** Which answer engines the user has switched on. */
 export interface BackupSwitches {
+  groq: boolean
   cloudflare: boolean
   gemini: boolean
   /** The AI model on this computer's graphics card. */
@@ -113,7 +136,7 @@ export interface AiStatus {
   /** Who wrote the latest translation or answer. */
   answers: ProviderId
   /** Who heard the latest line: local Whisper or Groq. */
-  listening: 'local' | 'groq'
+  listening: ListenerId
   /** Providers resting after a limit or error, until this time (epoch ms). */
   busyUntil: Partial<Record<ProviderId, number>>
 }
@@ -258,6 +281,12 @@ export interface ComposeResult {
   text: string
   meaning: string
   pronunciation: PronunciationTip[]
+}
+
+/** Writes the "Skills & Portfolio" notes for a role. */
+export interface SkillsRequest {
+  role: string
+  name: string
 }
 
 export interface SummaryRequest {

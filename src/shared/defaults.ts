@@ -1,4 +1,10 @@
-import type { Settings } from './types'
+import type { ListenerId, ProviderId, Settings } from './types'
+
+/** Lowest meeting-window opacity: below this the text cannot be read at all. */
+export const MIN_OPACITY = 0.3
+
+export const ANSWER_ENGINES: ProviderId[] = ['groq', 'cloudflare', 'gemini', 'local']
+export const LISTENERS: ListenerId[] = ['local', 'groq']
 
 export const NATIVE_LANGUAGES = [
   'Roman Urdu',
@@ -53,16 +59,33 @@ export const DEFAULT_SETTINGS: Settings = {
   smartModel: 'openai/gpt-oss-120b',
   turboAnswers: false,
   localStt: true,
-  backups: { cloudflare: true, gemini: true, local: true },
-  overlayPosition: 'right',
+  groqStt: true,
+  listenOrder: ['local', 'groq'],
+  backups: { groq: true, cloudflare: true, gemini: true, local: true },
+  answerOrder: ['groq', 'cloudflare', 'gemini', 'local'],
+  startWithWindows: true,
+  closeToTray: true,
+  overlayPosition: 'top-bar',
   overlayOpacity: 1,
   hideFromScreenShare: true,
   profile: { name: '', role: '' },
+  saved: { names: [], roles: [] },
   contexts: {
     interview: { cv: '', jobDescription: '', company: '', custom: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
     client: { project: '', skills: '', rates: '', custom: '' }
   }
+}
+
+/** A list of non-empty, unique strings. */
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()))] : []
+}
+
+/** A saved order, cleaned: unknown or repeated entries dropped, missing ones added at the end. */
+function order<T>(saved: unknown, all: T[]): T[] {
+  const kept = Array.isArray(saved) ? all.filter((x) => saved.includes(x)).sort((a, b) => saved.indexOf(a) - saved.indexOf(b)) : []
+  return [...kept, ...all.filter((x) => !kept.includes(x))]
 }
 
 /** Deep-merge saved settings over defaults so new fields added later get sane values. */
@@ -79,7 +102,17 @@ export function mergeSettings(saved: unknown): Settings {
     fastModel: model(s.fastModel, CHAT_MODELS, d.fastModel),
     smartModel: model(s.smartModel, CHAT_MODELS, d.smartModel),
     profile: { ...d.profile, ...(s.profile ?? {}) },
+    saved: {
+      names: strings(s.saved?.names),
+      roles: strings(s.saved?.roles)
+    },
     backups: { ...d.backups, ...(s.backups ?? {}) },
+    overlayPosition: (['top-bar', 'top-center', 'right'] as const).includes(s.overlayPosition as never)
+      ? (s.overlayPosition as Settings['overlayPosition'])
+      : d.overlayPosition,
+    overlayOpacity: Math.min(1, Math.max(MIN_OPACITY, Number(s.overlayOpacity) || d.overlayOpacity)),
+    listenOrder: order(s.listenOrder, LISTENERS),
+    answerOrder: order(s.answerOrder, ANSWER_ENGINES),
     contexts: {
       interview: { ...d.contexts.interview, ...(s.contexts?.interview ?? {}) },
       standup: { ...d.contexts.standup, ...(s.contexts?.standup ?? {}) },

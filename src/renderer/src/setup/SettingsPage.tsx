@@ -1,164 +1,47 @@
 import { useEffect, useState } from 'react'
-import type { PublicState, Settings } from '@shared/types'
-import { CHAT_MODELS, STT_MODELS } from '@shared/defaults'
+import type { PublicAccount, PublicState, Settings } from '@shared/types'
+import { CHAT_MODELS, MIN_OPACITY, STT_MODELS } from '@shared/defaults'
 import { listMicrophones } from '../audio/capture'
 import { Icon } from '../components/Icon'
-import { Card, Field, Segmented, Spinner, Toggle } from '../components/ui'
-import { EnginesCard } from './EnginesCard'
-import { estimate, formatAgo, formatDuration, modelRoles, useNow, type Estimate } from '../lib/limits'
+import { Segmented, Spinner } from '../components/ui'
+import { EngineSections } from './EnginesCard'
+import { Group, Section, SettingRow, Switch } from './settingsUi'
+import { estimate, formatDuration, modelRoles, useNow } from '../lib/limits'
 
-const GROQ_KEYS_URL = 'https://console.groq.com/keys'
-
-function limitText(until: number): string {
-  const mins = Math.max(1, Math.round((until - Date.now()) / 60000))
-  return mins >= 60 ? `limit reached, back in ~${Math.round(mins / 60)} h` : `limit reached, back in ~${mins} min`
-}
-
-function ApiKeyCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
-  const [label, setLabel] = useState('')
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
-
-  const save = async (): Promise<void> => {
-    const value = key.trim()
-    if (!value) return
-    setBusy('add')
-    setMsg(null)
-    const test = await window.api.testApiKey(value)
-    if (!test.ok) {
-      setBusy(null)
-      setMsg({ text: test.error, ok: false })
-      return
-    }
-    onState(await window.api.addAccount(label, value))
-    setKey('')
-    setLabel('')
-    setBusy(null)
-    setMsg({ text: 'Account added and the key works ✓', ok: true })
-  }
-
-  const test = async (id: string): Promise<void> => {
-    setBusy(id)
-    // Testing uses the active key, so switch to this account first.
-    onState(await window.api.activateAccount(id))
-    const res = await window.api.testApiKey()
-    setBusy(null)
-    setMsg(res.ok ? { text: 'Key works ✓', ok: true } : { text: res.error, ok: false })
-  }
-
-  return (
-    <Card
-      title="Groq Accounts (free)"
-      icon={<Icon name="key" />}
-      subtitle="Add several accounts. When one hits its limit, the app switches to the next automatically. Keys are stored encrypted."
-    >
-      {state.accounts.length > 0 ? (
-        <div className="accounts">
-          {state.accounts.map((a) => (
-            <div
-              key={a.id}
-              className={`account-row${a.active ? ' active' : ''}${a.limitedUntil || a.invalid ? ' limited' : ''}`}
-            >
-              <span className="account-dot" />
-              <b>{a.label}</b>
-              <code>{a.hint}</code>
-              <span className="account-status">
-                {a.invalid ? 'Invalid key' : a.limitedUntil ? limitText(a.limitedUntil) : a.active ? 'Active' : 'Ready'}
-              </span>
-              <span className="spacer" />
-              {!a.active && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={!!busy}
-                  onClick={async () => onState(await window.api.activateAccount(a.id))}
-                >
-                  Use
-                </button>
-              )}
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void test(a.id)} disabled={!!busy}>
-                {busy === a.id ? <Spinner small /> : 'Test'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={!!busy}
-                onClick={async () => onState(await window.api.removeAccount(a.id))}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <ol className="steps">
-          <li>
-            <button type="button" className="link" onClick={() => window.api.openExternal(GROQ_KEYS_URL)}>
-              console.groq.com/keys <Icon name="external" size={13} />
-            </button>{' '}
-            and sign in with Google (free, no card needed).
-          </li>
-          <li>
-            Click <b>Create API Key</b> and give it any name.
-          </li>
-          <li>
-            Copy the key (<code>gsk_…</code>) and paste it below.
-          </li>
-        </ol>
-      )}
-
-      <div className="key-input">
-        <input
-          className="account-label"
-          value={label}
-          placeholder="Name (e.g. Abdullah)"
-          onChange={(e) => setLabel(e.target.value)}
-          spellCheck={false}
-        />
-        <input
-          type="password"
-          value={key}
-          placeholder="gsk_..."
-          onChange={(e) => setKey(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && save()}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button type="button" className="btn btn-primary" onClick={save} disabled={!!busy || !key.trim()}>
-          {busy === 'add' ? <Spinner small /> : 'Add & Test'}
-        </button>
+/** How much of one daily limit is left, as a slim bar. */
+function DailyMeter({ role, account, model, now }: { role: string; account: PublicAccount; model: string; now: number }) {
+  const u = account.usage.find((x) => x.model === model)
+  if (!u?.requests) {
+    return (
+      <div className="acc-meter unknown">
+        <span className="acc-meter-label">{role}</span>
+        <span className="acc-meter-value">not checked yet</span>
+        <span className="acc-meter-track" />
       </div>
-      {msg && <p className={`msg ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</p>}
-    </Card>
-  )
-}
-
-function Meter({ est, unit, per }: { est: Estimate; unit: string; per: string }) {
+    )
+  }
+  const est = estimate(u.requests, u.at, now)
   const pct = est.limit ? est.remaining / est.limit : 0
   const level = pct <= 0.1 ? 'low' : pct <= 0.3 ? 'mid' : 'ok'
   return (
-    <div className={`meter-row ${level}`}>
-      <div className="meter-text">
-        <span>
-          <b>{est.remaining.toLocaleString()}</b> / {est.limit.toLocaleString()} {unit} left {per}
-        </span>
-        <span className="muted">{est.fullIn > 0 ? `full in ${formatDuration(est.fullIn)}` : 'full'}</span>
-      </div>
-      <div className="meter-track">
+    <div className={`acc-meter ${level}`} title={est.fullIn > 0 ? `Full again in ${formatDuration(est.fullIn)}` : 'Full'}>
+      <span className="acc-meter-label">{role}</span>
+      <span className="acc-meter-value">
+        <b>{est.remaining.toLocaleString()}</b> / {est.limit.toLocaleString()} left today
+      </span>
+      <span className="acc-meter-track">
         <span style={{ width: `${Math.round(pct * 100)}%` }} />
-      </div>
+      </span>
     </div>
   )
 }
 
-/** Remaining Groq limits for every account and every model the app uses. */
-function LimitsCard({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
+/** Groq accounts with what is left of each daily limit; the app switches between them by itself. */
+function AccountsSection({ state, onState }: { state: PublicState; onState: (s: PublicState) => void }) {
   const now = useNow()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const roles = modelRoles(state.settings)
-  const accounts = state.accounts.filter((a) => !a.invalid)
+  const models = modelRoles(state.settings)
 
   const refresh = async (): Promise<void> => {
     setBusy(true)
@@ -169,44 +52,68 @@ function LimitsCard({ state, onState }: { state: PublicState; onState: (s: Publi
     setBusy(false)
   }
 
+  const status = (a: PublicAccount): { kind: string; text: string } =>
+    a.invalid
+      ? { kind: 'error', text: 'Key not working' }
+      : a.limitedUntil && a.limitedUntil > now
+        ? { kind: 'busy', text: `Limit reached · ${formatDuration(a.limitedUntil - now)}` }
+        : a.active
+          ? { kind: 'inuse', text: 'In use' }
+          : { kind: 'ready', text: 'Standby' }
+
   return (
-    <Card
-      title="Groq limits"
-      icon={<Icon name="gauge" />}
-      subtitle="Updated after every request. Groq refills limits gradually, so the numbers climb back over time."
+    <Section
+      title="Groq accounts"
+      desc="When one account reaches its daily limit, the next one takes over by itself."
+      action={
+        state.accounts.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void refresh()} disabled={busy}>
+            {busy ? <Spinner small /> : <Icon name="refresh" size={14} />} Check limits
+          </button>
+        )
+      }
     >
-      {accounts.length === 0 && <p className="muted">Add a Groq account to see its limits.</p>}
-      {accounts.map((a) => (
-        <div key={a.id} className="limits-account">
-          <div className="limits-head">
-            <b>{a.label}</b>
-            {a.active && <span className="badge">Active</span>}
-          </div>
-          {roles.map(({ model, role }) => {
-            const u = a.usage.find((x) => x.model === model)
-            return (
-              <div key={model} className="limits-model">
-                <div className="limits-model-head">
-                  <span className="limits-role">{role}</span>
-                  <code>{model}</code>
-                  <span className="spacer" />
-                  <span className="muted small">{u ? formatAgo(u.at, now) : 'not checked yet'}</span>
-                </div>
-                {u?.requests && <Meter est={estimate(u.requests, u.at, now)} unit="requests" per="today" />}
-                {u?.tokens && <Meter est={estimate(u.tokens, u.at, now)} unit="tokens" per="this minute" />}
+      <Group>
+        {state.accounts.length === 0 && (
+          <SettingRow icon="key" title="No Groq accounts" desc="Groq keys are read from the app's key file when it starts." />
+        )}
+        {state.accounts.map((a) => {
+          const st = status(a)
+          return (
+            <div key={a.id} className={`acc-row${a.active ? ' active' : ''}`}>
+              <div className="acc-head">
+                <span className="acc-avatar">{a.label.slice(0, 1).toUpperCase()}</span>
+                <span className="acc-name">
+                  <b>{a.label}</b>
+                  <code>{a.hint}</code>
+                </span>
+                <span className={`pill ${st.kind}`}>
+                  <span className="pill-dot" />
+                  {st.text}
+                </span>
+                {!a.active && !a.invalid && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => onState(await window.api.activateAccount(a.id))}
+                  >
+                    Use now
+                  </button>
+                )}
               </div>
-            )
-          })}
-        </div>
-      ))}
-      <div className="limits-foot">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void refresh()} disabled={busy || !accounts.length}>
-          {busy ? <Spinner small /> : <Icon name="refresh" size={14} />} Check now
-        </button>
-        <span className="hint">Uses 1 request of each model's limit per account.</span>
-      </div>
-      {error && <p className="msg err">{error}</p>}
-    </Card>
+              {!a.invalid && (
+                <div className="acc-meters">
+                  {models.map(({ model, role }) => (
+                    <DailyMeter key={model} role={role} account={a} model={model} now={now} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </Group>
+      {error && <p className="s-warn">{error}</p>}
+    </Section>
   )
 }
 
@@ -234,99 +141,143 @@ export function SettingsPage({
   }, [])
 
   return (
-    <div className="page two-col">
+    <div className="page settings-page">
       <header className="page-head">
         <h2>Settings</h2>
-        <p className="muted">API keys, audio, overlay and AI models.</p>
+        <p className="muted">Choose who listens and answers, and how the app behaves.</p>
       </header>
 
-      <ApiKeyCard state={state} onState={onState} />
-      <EnginesCard state={state} onState={onState} update={update} />
-      <LimitsCard state={state} onState={onState} />
-
-      <Card title="Audio" icon={<Icon name="mic" />}>
-        <p className="hint block">
-          Meeting audio (Zoom, Teams, Meet) is picked up from your computer's speaker output. For best results use{' '}
-          <b>headphones</b>.
-        </p>
-        <Toggle
-          label="Also listen to my mic"
-          hint="What you say is added to the transcript too, so the AI follows the whole conversation."
-          checked={s.captureMic}
-          onChange={(v) => update({ captureMic: v })}
-        />
-        {s.captureMic && (
-          <Field label="Microphone">
-            <select value={s.micDeviceId} onChange={(e) => update({ micDeviceId: e.target.value })}>
-              <option value="default">System default</option>
-              {mics
-                .filter((m) => m.deviceId && m.deviceId !== 'default' && m.deviceId !== 'communications')
-                .map((m, i) => (
-                  <option key={m.deviceId} value={m.deviceId}>
-                    {m.label || `Microphone ${i + 1}`}
-                  </option>
-                ))}
-            </select>
-          </Field>
-        )}
-      </Card>
-
-      <Card title="Private Overlay" icon={<Icon name="eye" />}>
-        <div className="fields">
-          <Field label="Overlay position" hint="Placing it under the camera makes it look like you are looking straight ahead while reading.">
-            <Segmented
-              value={s.overlayPosition}
-              options={[
-                { value: 'right', label: 'Right side panel' },
-                { value: 'top-center', label: 'Top center (under the camera)' }
-              ]}
-              onChange={(v) => update({ overlayPosition: v })}
-            />
-          </Field>
-          <Field label={`Transparency: ${Math.round(s.overlayOpacity * 100)}%`}>
-            <input
-              type="range"
-              min={0.5}
-              max={1}
-              step={0.05}
-              value={s.overlayOpacity}
-              onChange={(e) => update({ overlayOpacity: Number(e.target.value) })}
-            />
-          </Field>
-          <Toggle
-            label="Hide from screen share"
-            hint="When you share your screen, others cannot see this window (only you can)."
-            checked={s.hideFromScreenShare}
-            onChange={(v) => update({ hideFromScreenShare: v })}
-          />
+      <div className="settings-grid">
+        <div className="settings-col">
+          <EngineSections state={state} update={update} />
+          <AccountsSection state={state} onState={onState} />
         </div>
-      </Card>
 
-      <Card title="AI Models (Groq)" icon={<Icon name="sparkle" />} subtitle="The defaults are fine. If you hit the limit, pick a smaller model.">
-        <div className="grid-3">
-          <Field label="Speech-to-Text" hint="Used when local Whisper is off or busy">
-            <select value={s.sttModel} onChange={(e) => update({ sttModel: e.target.value })}>
-              {STT_MODELS.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Fast model" hint="Translation and question detection">
-            <select value={s.fastModel} onChange={(e) => update({ fastModel: e.target.value })}>
-              {CHAT_MODELS.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Smart model" hint="Answers, explanations, summary">
-            <select value={s.smartModel} onChange={(e) => update({ smartModel: e.target.value })}>
-              {CHAT_MODELS.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </Field>
+        <div className="settings-col">
+          <Section title="Audio" desc="Meeting sound (Zoom, Teams, Meet) is taken from your speakers. Headphones work best.">
+            <Group>
+              <SettingRow icon="mic" title="Listen to my microphone" desc="What you say is added to the transcript too.">
+                <Switch on={s.captureMic} onChange={(v) => update({ captureMic: v })} label="Listen to my microphone" />
+              </SettingRow>
+              {s.captureMic && (
+                <SettingRow icon="sliders" title="Microphone">
+                  <select
+                    className="s-select"
+                    value={s.micDeviceId}
+                    onChange={(e) => update({ micDeviceId: e.target.value })}
+                  >
+                    <option value="default">System default</option>
+                    {mics
+                      .filter((m) => m.deviceId && m.deviceId !== 'default' && m.deviceId !== 'communications')
+                      .map((m, i) => (
+                        <option key={m.deviceId} value={m.deviceId}>
+                          {m.label || `Microphone ${i + 1}`}
+                        </option>
+                      ))}
+                  </select>
+                </SettingRow>
+              )}
+            </Group>
+          </Section>
+
+          <Section title="Meeting window" desc="The small window you read from during a meeting.">
+            <Group>
+              <SettingRow
+                icon="restore"
+                title="Position"
+                desc="Top bar keeps the sides and bottom of the screen free. If you move or resize the window, it opens there next time."
+                wide
+              >
+                <Segmented
+                  value={s.overlayPosition}
+                  options={[
+                    { value: 'top-bar', label: 'Top bar' },
+                    { value: 'top-center', label: 'Under the camera' },
+                    { value: 'right', label: 'Right side' }
+                  ]}
+                  onChange={(v) => update({ overlayPosition: v })}
+                />
+              </SettingRow>
+              <SettingRow icon="gauge" title="See-through" desc="Lower it to work on what is behind the window. Also in the meeting window (eye button).">
+                <span className="s-range">
+                  <input
+                    type="range"
+                    min={MIN_OPACITY}
+                    max={1}
+                    step={0.05}
+                    value={s.overlayOpacity}
+                    onChange={(e) => update({ overlayOpacity: Number(e.target.value) })}
+                    aria-label="See-through"
+                  />
+                  <span>{Math.round(s.overlayOpacity * 100)}%</span>
+                </span>
+              </SettingRow>
+              <SettingRow
+                icon="eye"
+                title="Hide from screen share"
+                desc="Others never see this window, even when you share your screen."
+              >
+                <Switch
+                  on={s.hideFromScreenShare}
+                  onChange={(v) => update({ hideFromScreenShare: v })}
+                  label="Hide from screen share"
+                />
+              </SettingRow>
+            </Group>
+          </Section>
+
+          <Section title="Windows">
+            <Group>
+              <SettingRow icon="refresh" title="Start with Windows" desc="Opens quietly by the clock when you sign in.">
+                <Switch on={s.startWithWindows} onChange={(v) => update({ startWithWindows: v })} label="Start with Windows" />
+              </SettingRow>
+              <SettingRow
+                icon="minus"
+                title="Keep running when closed"
+                desc="The close button hides the app by the clock. Right-click its icon there to quit."
+              >
+                <Switch on={s.closeToTray} onChange={(v) => update({ closeToTray: v })} label="Keep running when closed" />
+              </SettingRow>
+            </Group>
+          </Section>
+
+          <Section title="Advanced">
+            <details className="s-details">
+              <summary>
+                <span className="s-row-icon">
+                  <Icon name="sparkle" size={18} />
+                </span>
+                <span className="s-row-text">
+                  <span className="s-row-title">Groq models</span>
+                  <span className="s-row-desc">The defaults are best. Change only if a model keeps hitting its limit.</span>
+                </span>
+                <Icon name="down" size={16} />
+              </summary>
+              <SettingRow title="Speech-to-text" desc="When Groq Whisper listens">
+                <select className="s-select" value={s.sttModel} onChange={(e) => update({ sttModel: e.target.value })}>
+                  {STT_MODELS.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </SettingRow>
+              <SettingRow title="Fast model" desc="Translation and question detection">
+                <select className="s-select" value={s.fastModel} onChange={(e) => update({ fastModel: e.target.value })}>
+                  {CHAT_MODELS.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </SettingRow>
+              <SettingRow title="Smart model" desc="Answers, explanations and summary">
+                <select className="s-select" value={s.smartModel} onChange={(e) => update({ smartModel: e.target.value })}>
+                  {CHAT_MODELS.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </SettingRow>
+            </details>
+          </Section>
         </div>
-      </Card>
+      </div>
     </div>
   )
 }

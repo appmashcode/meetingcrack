@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { MIN_OPACITY } from '@shared/defaults'
 import type { ProviderId, PublicAccount, Settings } from '@shared/types'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
@@ -66,11 +67,87 @@ function LimitChip({ accounts, settings }: { accounts: PublicAccount[]; settings
   )
 }
 
+const ENGINE_NAMES: Record<ProviderId, string> = {
+  groq: 'Groq',
+  cloudflare: 'Cloudflare',
+  gemini: 'Gemini',
+  local: 'the local AI on your graphics card'
+}
+
+/**
+ * Opacity of the meeting window, so the screen behind it can be used. The window changes
+ * while dragging; the setting is saved too. Also puts the window back in its default place.
+ */
+function OpacityControl({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [open, setOpen] = useState(false)
+  // The title bar clips its contents, so the panel is placed on the page under the button.
+  const [at, setAt] = useState<{ top: number; right: number }>({ top: 46, right: 8 })
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+  const set = (v: number): void => {
+    void window.api.setOpacity(v)
+    onChange(v)
+  }
+  return (
+    <span className="opacity-ctl" ref={ref}>
+      <button
+        type="button"
+        className={`icon-btn${open ? ' on' : ''}`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setAt({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) })
+          setOpen(!open)
+        }}
+        title={`See-through: ${Math.round(value * 100)}%`}
+        aria-expanded={open}
+      >
+        <Icon name="eye" size={16} />
+      </button>
+      {open && (
+        <span className="opacity-pop" style={at} role="dialog" aria-label="Window see-through">
+          <span className="opacity-head">
+            <b>See-through</b>
+            <span>{Math.round(value * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={MIN_OPACITY}
+            max={1}
+            step={0.05}
+            value={value}
+            onChange={(e) => set(Number(e.target.value))}
+            aria-label="Window opacity"
+          />
+          <span className="opacity-presets">
+            {[0.5, 0.75, 1].map((v) => (
+              <button key={v} type="button" className={Math.abs(value - v) < 0.01 ? 'on' : ''} onClick={() => set(v)}>
+                {Math.round(v * 100)}%
+              </button>
+            ))}
+          </span>
+          <button type="button" className="link opacity-reset" onClick={() => void window.api.resetOverlayPlace()}>
+            Put the window back in its place
+          </button>
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function LiveView({
   session,
   settings,
   accounts,
   answering,
+  main,
+  onSettings,
   onBack
 }: {
   session: Session
@@ -78,6 +155,9 @@ export function LiveView({
   accounts: PublicAccount[]
   /** Who writes answers right now: shown when it is a backup instead of Groq. */
   answering: ProviderId
+  /** The engine the user put first among those switched on. */
+  main?: ProviderId
+  onSettings: (patch: Partial<Settings>) => void
   onBack: () => void
 }) {
   const [tab, setTab] = useState<Tab>('transcript')
@@ -110,18 +190,17 @@ export function LiveView({
           </span>
         )}
         <span className="spacer" />
-        {answering !== 'groq' && (
+        {main && answering !== main && (
           <span
             className="backup-chip"
-            title={`Groq is at its limit: answers come from ${
-              answering === 'local' ? 'the local AI on your graphics card' : answering === 'cloudflare' ? 'Cloudflare' : 'Gemini'
-            } until it refills`}
+            title={`${ENGINE_NAMES[main]} is busy: answers come from ${ENGINE_NAMES[answering]} until it is back`}
           >
-            {answering === 'local' ? 'Local AI' : answering === 'cloudflare' ? 'Cloudflare' : 'Gemini'}
+            {answering === 'local' ? 'Local AI' : ENGINE_NAMES[answering]}
           </span>
         )}
         <LimitChip accounts={accounts} settings={settings} />
         <span className="live-actions no-drag">
+          <OpacityControl value={settings.overlayOpacity} onChange={(v) => onSettings({ overlayOpacity: v })} />
           {active ? (
             <>
               <button

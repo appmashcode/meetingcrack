@@ -133,6 +133,8 @@ export default function App() {
         settings={state.settings}
         accounts={state.accounts}
         answering={state.ai.answers}
+        main={state.settings.answerOrder.find((id) => state.settings.backups[id])}
+        onSettings={updateSettings}
         onBack={() => void goLive(false)}
       />
     )

@@ -28,7 +28,7 @@ export function clearRest(p: ProviderId): void {
   listener('')
 }
 
-export function markListening(engine: 'local' | 'groq'): void {
+export function markListening(engine: AiStatus['listening']): void {
   if (state.listening === engine) return
   state.listening = engine
   listener('')
@@ -41,9 +41,17 @@ const NAMES: Record<ProviderId, string> = {
   local: "your computer's AI (slower)"
 }
 
-export function markAnswered(p: ProviderId): void {
+/** `isMain`: p is the engine the user put first, so this is a return to normal. */
+let answeredOnce = false
+
+export function markAnswered(p: ProviderId, isMain: boolean): void {
+  const first = !answeredOnce
+  answeredOnce = true
   if (state.answers === p) return
   const before = state.answers
   state.answers = p
-  listener(p === 'groq' ? 'Back on Groq.' : `${NAMES[before].replace(/ \(slower\)$/, '')} is busy: using ${NAMES[p]} for now.`)
+  // The very first answer just shows who is working; there is nothing to switch back from.
+  if (first && isMain) return listener('')
+  const name = (id: ProviderId): string => NAMES[id].replace(/ \(slower\)$/, '')
+  listener(isMain ? `Back on ${name(p)}.` : `${name(before)} is busy: using ${NAMES[p]} for now.`)
 }

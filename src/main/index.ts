@@ -5,14 +5,18 @@ import {
   desktopCapturer,
   globalShortcut,
   ipcMain,
+  Menu,
+  nativeImage,
   screen,
   session,
   shell,
+  Tray,
   type Rectangle
 } from 'electron'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { release } from 'os'
 import { join } from 'path'
+import { MIN_OPACITY } from '@shared/defaults'
 import type { AnswerRequest, BackupProviderId, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
 import { importTextFile } from './files'
@@ -37,6 +41,12 @@ import { installLocalLlm, onLocalLlmStatus, refreshLocalLlm, startLocalLlm, stop
 import { installLocalStt, onLocalSttStatus, startLocalStt, stopLocalStt } from './whisper'
 
 let win: BrowserWindow | null = null
+let tray: Tray | null = null
+/** Set when the user really quits (tray menu), so closing the window no longer just hides it. */
+let quitting = false
+let toldAboutTray = false
+/** Windows started the app at sign-in: stay in the tray until the user opens it. */
+const startHidden = process.argv.includes('--hidden')
 let setupBounds: Rectangle | null = null
 let isLive = false
 let warmTimer: ReturnType<typeof setInterval> | null = null
@@ -64,17 +74,125 @@ const SUPPORTS_MATERIAL = process.platform === 'win32' && Number(release().split
 
 const SETUP_SIZE = { width: 1120, height: 760 }
 
+const ICON_PATH = join(app.getAppPath(), 'resources', 'icon.ico')
+
+/** Brings the window back from the tray or from behind other windows. */
+function showWindow(): void {
+  if (!win) return createWindow(true)
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function quitApp(): void {
+  quitting = true
+  app.quit()
+}
+
+/** The icon next to the clock: click opens the app, right-click has the menu. */
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(ICON_PATH))
+  tray.setToolTip('Break Language Barrier')
+  tray.on('click', showWindow)
+  updateTrayMenu()
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return
+  const s = getSettings()
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Break Language Barrier', click: showWindow },
+      { type: 'separator' },
+      {
+        label: 'Start with Windows',
+        type: 'checkbox',
+        checked: s.startWithWindows,
+        click: (item) => {
+          saveSettings({ ...getSettings(), startWithWindows: item.checked })
+          applyStartup()
+          pushState()
+        }
+      },
+      { type: 'separator' },
+      { label: 'Quit', click: quitApp }
+    ])
+  )
+}
+
+/**
+ * Registers (or removes) the app in Windows' startup list. It starts with --hidden so it only
+ * appears in the tray. During development the project's Electron is registered with the project folder.
+ */
+function applyStartup(): void {
+  if (process.platform !== 'win32') return
+  const openAtLogin = getSettings().startWithWindows
+  app.setLoginItemSettings(
+    app.isPackaged
+      ? { openAtLogin, args: ['--hidden'] }
+      : { openAtLogin, path: process.execPath, args: [app.getAppPath(), '--hidden'] }
+  )
+  updateTrayMenu()
+}
+
 function applyWindowSettings(s: Settings): void {
   if (!win) return
   win.setContentProtection(s.hideFromScreenShare)
-  win.setOpacity(isLive ? Math.min(1, Math.max(0.5, s.overlayOpacity)) : 1)
+  win.setOpacity(isLive ? Math.min(1, Math.max(MIN_OPACITY, s.overlayOpacity)) : 1)
+}
+
+/** Where the user last put the meeting window, per position (kept apart from settings). */
+const overlayFile = (): string => join(app.getPath('userData'), 'overlay.json')
+let rectsCache: Partial<Record<OverlayPosition, Rectangle>> | null = null
+function savedRects(): Partial<Record<OverlayPosition, Rectangle>> {
+  if (!rectsCache) {
+    try {
+      rectsCache = JSON.parse(readFileSync(overlayFile(), 'utf8'))
+    } catch {
+      rectsCache = {}
+    }
+  }
+  return rectsCache ?? {}
+}
+function saveRects(next: Partial<Record<OverlayPosition, Rectangle>>): void {
+  rectsCache = next
+  try {
+    writeFileSync(overlayFile(), JSON.stringify(next))
+  } catch (err) {
+    console.warn('[overlay] could not save its place:', err)
+  }
+}
+/** Ignore move/resize events caused by placing the window ourselves. */
+let placingUntil = 0
+
+/** A saved place is only used while it still fits on a screen (screens change). */
+function fitsOnScreen(r: Rectangle): boolean {
+  const area = screen.getDisplayMatching(r).workArea
+  return (
+    r.width >= 300 &&
+    r.height >= 160 &&
+    r.width <= area.width + 16 &&
+    r.height <= area.height + 16 &&
+    r.x >= area.x - 16 &&
+    r.y >= area.y - 16 &&
+    r.x + r.width <= area.x + area.width + 16 &&
+    r.y + r.height <= area.y + area.height + 16
+  )
 }
 
 function overlayBounds(position: OverlayPosition): Rectangle {
+  const saved = savedRects()[position]
+  if (saved && fitsOnScreen(saved)) return saved
   const display = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
   const area = display.workArea
+  if (position === 'top-bar') {
+    // A wide, short bar pinned to the top: the rest of the screen stays free for other work.
+    const width = Math.min(1480, Math.round(area.width * 0.72))
+    const height = Math.min(340, Math.max(240, Math.round(area.height * 0.33)))
+    return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height }
+  }
   if (position === 'top-center') {
-    // Wide and short, right under the webcam so reading looks like eye contact.
+    // Smaller, right under the webcam so reading looks like eye contact.
     const width = Math.min(820, area.width - 40)
     const height = Math.min(430, area.height - 40)
     return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height }
@@ -84,9 +202,38 @@ function overlayBounds(position: OverlayPosition): Rectangle {
   return { x: area.x + area.width - width - 16, y: area.y + 16, width, height }
 }
 
+function placeOverlay(): void {
+  if (!win) return
+  placingUntil = Date.now() + 1000
+  win.setBounds(overlayBounds(getSettings().overlayPosition), true)
+}
+
+/** The user moved or resized the meeting window: open it there next time. */
+function rememberOverlay(): void {
+  if (!win || !isLive || Date.now() < placingUntil || win.isMaximized() || win.isMinimized()) return
+  saveRects({ ...savedRects(), [getSettings().overlayPosition]: win.getBounds() })
+}
+
 /** Sends the latest state to the window; a non-empty message is also shown as a toast. */
 function pushState(message = ''): void {
   win?.webContents.send('accounts-changed', { state: getPublicState(), message })
+}
+
+/**
+ * For one-off jobs outside a meeting (e.g. writing skills): when the local AI is the only engine
+ * switched on, load it just for this job and unload it again afterwards.
+ */
+async function withEngine<T>(job: () => Promise<T>): Promise<T> {
+  const borrow = !ai.canAnswer() && getSettings().backups.local
+  if (borrow) {
+    pushState()
+    await startLocalLlm()
+  }
+  try {
+    return await job()
+  } finally {
+    if (borrow) syncLocalLlm()
+  }
 }
 
 /** The local AI holds ~3 GB of the graphics card: keep it loaded only while it can be needed. */
@@ -111,7 +258,7 @@ function setLive(live: boolean): void {
     win.setMinimumSize(360, 300)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.setVisibleOnAllWorkspaces(true)
-    win.setBounds(overlayBounds(s.overlayPosition), true)
+    placeOverlay()
   } else {
     globalShortcut.unregisterAll()
     win.setAlwaysOnTop(false)
@@ -123,9 +270,10 @@ function setLive(live: boolean): void {
   syncLocalLlm()
 }
 
-function createWindow(): void {
+function createWindow(show = !startHidden): void {
   win = new BrowserWindow({
     ...SETUP_SIZE,
+    icon: ICON_PATH,
     minWidth: 860,
     minHeight: 600,
     show: false,
@@ -144,11 +292,34 @@ function createWindow(): void {
 
   win.on('ready-to-show', () => {
     applyWindowSettings(getSettings())
-    win?.show()
+    if (show) win?.show()
+  })
+  // With the tray on, closing only hides the window; the app keeps running next to the clock.
+  win.on('close', (event) => {
+    if (quitting || !tray || !getSettings().closeToTray) return
+    event.preventDefault()
+    win?.hide()
+    if (!toldAboutTray) {
+      toldAboutTray = true
+      tray.displayBalloon({
+        iconType: 'info',
+        title: 'Still running',
+        content: 'Break Language Barrier is in the tray by the clock. Right-click its icon to quit.'
+      })
+    }
   })
   const sendMaximized = (): void => {
     win?.webContents.send('window-maximized', win.isMaximized())
   }
+  // Remember the meeting window's place shortly after it stops moving (any way it was moved).
+  let rememberTimer: ReturnType<typeof setTimeout> | null = null
+  const rememberSoon = (): void => {
+    if (!isLive || Date.now() < placingUntil) return
+    if (rememberTimer) clearTimeout(rememberTimer)
+    rememberTimer = setTimeout(rememberOverlay, 500)
+  }
+  win.on('move', rememberSoon)
+  win.on('resize', rememberSoon)
   win.on('maximize', sendMaximized)
   win.on('unmaximize', sendMaximized)
   win.on('closed', () => {
@@ -222,8 +393,12 @@ function registerHotkeys(): void {
 function registerIpc(): void {
   ipcMain.handle('state:get', () => getPublicState())
   ipcMain.handle('settings:save', (_e, next: Settings) => {
+    const before = getSettings().startWithWindows
+    const beforePos = getSettings().overlayPosition
     const saved = saveSettings(next)
+    if (isLive && saved.overlayPosition !== beforePos) placeOverlay()
     applyWindowSettings(saved)
+    if (saved.startWithWindows !== before) applyStartup()
     if (saved.localStt) void startLocalStt()
     else stopLocalStt()
     syncLocalLlm()
@@ -300,10 +475,22 @@ function registerIpc(): void {
   ipcMain.handle('ai:warmup', () => ai.warmup())
   ipcMain.handle('ai:explain', (_e, req) => ai.explain(req))
   ipcMain.handle('ai:compose', (_e, req) => ai.compose(req))
+  ipcMain.handle('ai:skills', (_e, req) => withEngine(() => ai.skills(req)))
   ipcMain.handle('ai:summary', (_e, req) => ai.summarize(req))
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
   ipcMain.handle('window:live', (_e, live: boolean) => setLive(!!live))
+  // Live preview while dragging the opacity slider; the setting itself is saved separately.
+  ipcMain.handle('window:opacity', (_e, v: number) => {
+    if (win && isLive) win.setOpacity(Math.min(1, Math.max(MIN_OPACITY, Number(v) || 1)))
+  })
+  ipcMain.handle('window:reset-place', () => {
+    const pos = getSettings().overlayPosition
+    const rest = { ...savedRects() }
+    delete rest[pos]
+    saveRects(rest)
+    if (isLive) placeOverlay()
+  })
   ipcMain.handle('window:minimize', () => win?.minimize())
   ipcMain.handle('window:toggle-maximize', () => {
     if (!win) return
@@ -320,12 +507,8 @@ function registerIpc(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-  })
+  // Opening the app again (shortcut, Start menu) shows the running one, also from the tray.
+  app.on('second-instance', showWindow)
 
   app.whenReady().then(() => {
     app.setAppUserModelId('com.breaklanguagebarrier.copilot')
@@ -358,18 +541,23 @@ if (!app.requestSingleInstanceLock()) {
     })
     setupMediaPermissions()
     registerIpc()
+    createTray()
+    applyStartup()
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
 
+  app.on('before-quit', () => {
+    quitting = true
+  })
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     stopLocalStt()
     stopLocalLlm()
   })
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    if (process.platform !== 'darwin' && !tray) app.quit()
   })
 }

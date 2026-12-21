@@ -1,8 +1,8 @@
 import type { Settings } from '@shared/types'
 import { MEETING_LANGUAGES, NATIVE_LANGUAGES } from '@shared/defaults'
-import { Icon } from '../components/Icon'
-import { Card, Chips, Field, Segmented, Toggle } from '../components/ui'
-import { LENGTH_OPTIONS, STYLE_OPTIONS } from '../lib/options'
+import { Chips, Segmented } from '../components/ui'
+import { LENGTH_HINTS, LENGTH_OPTIONS, STYLE_OPTIONS } from '../lib/options'
+import { Group, Section, SettingRow, Switch } from './settingsUi'
 
 export function AnswerPage({
   settings,
@@ -11,71 +11,101 @@ export function AnswerPage({
   settings: Settings
   update: (patch: Partial<Settings>) => void
 }) {
+  const style = STYLE_OPTIONS.find((o) => o.value === settings.answerStyle)
+
   return (
-    <div className="page two-col">
+    <div className="page settings-page">
       <header className="page-head">
-        <h2>Answer Controls</h2>
+        <h2>Answers</h2>
         <p className="muted">How answers are written, and which language you understand best.</p>
       </header>
 
-      <Card title="Languages" icon={<Icon name="translate" />}>
-        <div className="grid-2">
-          <Field label="My language" hint="Translations, meanings and explanations are shown in this language.">
-            <select value={settings.nativeLanguage} onChange={(e) => update({ nativeLanguage: e.target.value })}>
-              {NATIVE_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {l === 'Roman Urdu' ? 'Roman Urdu (Urdu in English letters)' : l === 'Urdu' ? 'Urdu (اردو)' : l}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Meeting language"
-            hint="Auto: answers are written in whatever language the other person speaks."
-          >
-            <select value={settings.meetingLanguage} onChange={(e) => update({ meetingLanguage: e.target.value })}>
-              <option value="auto">Auto detect (recommended)</option>
-              {MEETING_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.name}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      </Card>
+      <div className="settings-grid">
+        <div className="settings-col">
+          <Section title="Languages">
+            <Group>
+              <SettingRow
+                icon="translate"
+                title="My language"
+                desc="Translations, meanings and explanations are shown in this language."
+              >
+                <select
+                  className="s-select"
+                  value={settings.nativeLanguage}
+                  onChange={(e) => update({ nativeLanguage: e.target.value })}
+                >
+                  {NATIVE_LANGUAGES.map((l) => (
+                    <option key={l} value={l}>
+                      {l === 'Urdu' ? 'Urdu (اردو)' : l}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+              <SettingRow
+                icon="chat"
+                title="Meeting language"
+                desc="Answers are written in this language. Auto uses whatever the other person speaks."
+              >
+                <select
+                  className="s-select"
+                  value={settings.meetingLanguage}
+                  onChange={(e) => update({ meetingLanguage: e.target.value })}
+                >
+                  <option value="auto">Auto detect</option>
+                  {MEETING_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.name}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+            </Group>
+          </Section>
 
-      <Card title="Answer" icon={<Icon name="sliders" />}>
-        <div className="fields">
-          <Field label="Answer Length">
-            <Segmented value={settings.answerLength} options={LENGTH_OPTIONS} onChange={(v) => update({ answerLength: v })} />
-          </Field>
-          <Field label="Answer Style">
-            <Chips value={settings.answerStyle} options={STYLE_OPTIONS} onChange={(v) => update({ answerStyle: v })} />
-          </Field>
+          <Section title="Answer style">
+            <Group>
+              <SettingRow icon="list" title="Length" desc={LENGTH_HINTS[settings.answerLength]}>
+                <Segmented
+                  value={settings.answerLength}
+                  options={LENGTH_OPTIONS}
+                  onChange={(v) => update({ answerLength: v })}
+                />
+              </SettingRow>
+              <SettingRow icon="feather" title="Tone" desc={style?.hint} wide>
+                <Chips value={settings.answerStyle} options={STYLE_OPTIONS} onChange={(v) => update({ answerStyle: v })} />
+              </SettingRow>
+            </Group>
+          </Section>
         </div>
-      </Card>
 
-      <Card title="Automatic" icon={<Icon name="sparkle" />}>
-        <Toggle
-          label="⚡ Turbo answers"
-          hint="Answers use the fastest model: they arrive much sooner but are a little less polished. Keep it off for tough interviews."
-          checked={settings.turboAnswers}
-          onChange={(v) => update({ turboAnswers: v })}
-        />
-        <Toggle
-          label="Translate everything"
-          hint="Show the meaning in your language under everything the other person says."
-          checked={settings.autoTranslate}
-          onChange={(v) => update({ autoTranslate: v })}
-        />
-        <Toggle
-          label="Detect questions and answer automatically"
-          hint="When off, answers are only written when you press the button or hotkey (saves Groq free limit)."
-          checked={settings.autoAnswer}
-          onChange={(v) => update({ autoAnswer: v })}
-        />
-      </Card>
+        <div className="settings-col">
+          <Section title="Automatic">
+            <Group>
+              <SettingRow
+                icon="sparkle"
+                title="Answer questions by themselves"
+                desc="When off, answers are written only when you press Answer or Ctrl + Shift + Space. Saves your Groq limit."
+              >
+                <Switch on={settings.autoAnswer} onChange={(v) => update({ autoAnswer: v })} label="Answer questions by themselves" />
+              </SettingRow>
+              <SettingRow
+                icon="translate"
+                title="Translate everything"
+                desc="Shows the meaning in your language under everything the other person says."
+              >
+                <Switch on={settings.autoTranslate} onChange={(v) => update({ autoTranslate: v })} label="Translate everything" />
+              </SettingRow>
+              <SettingRow
+                icon="gauge"
+                title="Turbo answers"
+                desc="Uses the fastest model: answers arrive sooner but are a little less polished. Keep it off for tough interviews."
+              >
+                <Switch on={settings.turboAnswers} onChange={(v) => update({ turboAnswers: v })} label="Turbo answers" />
+              </SettingRow>
+            </Group>
+          </Section>
+        </div>
+      </div>
     </div>
   )
 }

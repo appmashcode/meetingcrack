@@ -195,3 +195,25 @@ Return only JSON:
   const user = `Full conversation:\n${history.map((h) => `${h.speaker === 'them' ? 'Them' : 'You'}: ${h.text}`).join('\n').slice(-12000)}`
   return [system, user]
 }
+
+/**
+ * Notes for "Skills & Portfolio" from the role alone. The CV is deliberately not used: the user
+ * attaches their own material when they want it in.
+ */
+export function skillsPrompt(role: string, name: string): string[] {
+  const system = [
+    'You write the "Skills & Portfolio" notes a freelancer keeps ready for client calls.',
+    'The notes are about the ROLE given. Any role is possible: developer, teacher, designer, marketer, accountant and so on.',
+    'Write in English, as short notes the person can read quickly. Use exactly these sections, each a heading on its own line followed by "- " bullet lines:',
+    'Core skills (6-10 bullets: the skills, methods and tools of this role)',
+    'What I can deliver (4-6 bullets: the services or results a client gets, in plain words)',
+    'How I work (3-4 bullets: process, communication, quality)',
+    'Rules:',
+    '- Describe the usual skills and services of this role.',
+    '- Never invent past clients, employers, schools, certificates, links or numbers.',
+    '- No greeting and no closing line. Plain text, no markdown bold.',
+    'Return JSON: {"text": "<the notes>"}'
+  ].join('\n')
+  const user = [`Role: ${clip(role, 200)}`, name ? `Name: ${clip(name, 100)}` : ''].filter(Boolean).join('\n')
+  return [system, user]
+}

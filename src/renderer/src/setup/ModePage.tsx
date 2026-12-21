@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MeetingContexts, MeetingMode, Settings } from '@shared/types'
 import { Icon } from '../components/Icon'
-import { Card, Field } from '../components/ui'
-import { MODE_INFO } from '../lib/options'
+import { Spinner } from '../components/ui'
+import { Group, Section } from './settingsUi'
+import { MODE_INFO, ROLE_GROUPS } from '../lib/options'
 
 type ContextKey = keyof MeetingContexts['interview'] | keyof MeetingContexts['standup'] | keyof MeetingContexts['client']
 
@@ -12,6 +13,8 @@ interface FieldDef {
   placeholder: string
   rows: number
   importable?: boolean
+  /** Can be written by the AI from the chosen role. */
+  generate?: boolean
 }
 
 const FIELDS: Record<MeetingMode, FieldDef[]> = {
@@ -28,11 +31,187 @@ const FIELDS: Record<MeetingMode, FieldDef[]> = {
     { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native.', rows: 3 }
   ],
   client: [
+    { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Do not lower the price. Ask for milestone payments.', rows: 4 },
     { key: 'project', label: 'Project Details', placeholder: 'Paste the client\'s project or job post.', rows: 5, importable: true },
-    { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links…', rows: 4, importable: true },
-    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or fixed price $500. Available 30 hours/week. Delivery in 2 weeks.', rows: 3 },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Do not lower the price. Ask for milestone payments.', rows: 3 }
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or fixed price $500. Available 30 hours/week. Delivery in 2 weeks.', rows: 4 }
   ]
+}
+
+interface PickGroup {
+  group: string
+  items: string[]
+  /** Items the user added: these get a delete button. */
+  removable?: boolean
+}
+
+/**
+ * A dropdown of choices in groups. Choices the user added can be deleted from the list, and the
+ * last entry opens a box to add a new one.
+ */
+function PickOrAdd({
+  value,
+  groups,
+  placeholder,
+  addLabel,
+  addPlaceholder,
+  onPick,
+  onAdd,
+  onRemove
+}: {
+  value: string
+  groups: PickGroup[]
+  placeholder: string
+  addLabel: string
+  addPlaceholder: string
+  onPick: (v: string) => void
+  onAdd: (v: string) => void
+  onRemove: (v: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [text, setText] = useState('')
+  // The list is placed on the page (not inside the card) so the card's edges do not cut it off.
+  const [at, setAt] = useState<{ top: number; left: number; width: number; maxHeight: number }>({
+    top: 0,
+    left: 0,
+    width: 0,
+    maxHeight: 320
+  })
+  const ref = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        buttonRef.current?.focus()
+      }
+    }
+    const away = (): void => setOpen(false)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', key)
+    window.addEventListener('resize', away)
+    document.addEventListener('scroll', away, true)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('resize', away)
+      document.removeEventListener('scroll', away, true)
+    }
+  }, [open])
+
+  const toggle = (): void => {
+    const r = buttonRef.current?.getBoundingClientRect()
+    if (r) {
+      const below = window.innerHeight - r.bottom - 12
+      const above = r.top - 12
+      const up = below < 220 && above > below
+      const maxHeight = Math.min(340, up ? above : below)
+      setAt({ top: up ? r.top - 4 - maxHeight : r.bottom + 4, left: r.left, width: r.width, maxHeight })
+    }
+    setOpen(!open)
+  }
+
+  const save = (): void => {
+    const v = text.trim()
+    if (!v) return
+    onAdd(v)
+    setText('')
+    setAdding(false)
+  }
+
+  if (adding) {
+    return (
+      <span className="pick-add">
+        <input
+          autoFocus
+          value={text}
+          placeholder={addPlaceholder}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+            if (e.key === 'Escape') setAdding(false)
+          }}
+        />
+        <button type="button" className="btn btn-primary btn-sm" disabled={!text.trim()} onClick={save}>
+          Add
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
+          Cancel
+        </button>
+      </span>
+    )
+  }
+
+  return (
+    <div className="pick" ref={ref}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`pick-button${open ? ' open' : ''}${value ? '' : ' empty'}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        <span>{value || placeholder}</span>
+        <Icon name="down" size={14} />
+      </button>
+      {open && (
+        <div className="pick-list" role="listbox" style={at}>
+          {groups
+            .filter((g) => g.items.length)
+            .map((g) => (
+              <div key={g.group} className="pick-group" role="group" aria-label={g.group}>
+                <span className="pick-group-label">{g.group}</span>
+                {g.items.map((item) => (
+                  <div key={item} className={`pick-item${item === value ? ' selected' : ''}`}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={item === value}
+                      className="pick-choose"
+                      onClick={() => {
+                        onPick(item)
+                        setOpen(false)
+                      }}
+                    >
+                      <span className="pick-check">{item === value && <Icon name="check" size={14} />}</span>
+                      <span className="pick-text">{item}</span>
+                    </button>
+                    {g.removable && (
+                      <button
+                        type="button"
+                        className="pick-remove"
+                        title={`Delete "${item}"`}
+                        aria-label={`Delete ${item}`}
+                        onClick={() => onRemove(item)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))}
+          <button
+            type="button"
+            className="pick-add-row"
+            onClick={() => {
+              setOpen(false)
+              setAdding(true)
+            }}
+          >
+            <Icon name="plus" size={14} /> {addLabel}
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ModePage({
@@ -42,7 +221,14 @@ export function ModePage({
   settings: Settings
   update: (patch: Partial<Settings>) => void
 }) {
-  const [importMsg, setImportMsg] = useState<{ field: string; text: string; error?: boolean } | null>(null)
+  const [importMsg, setImportMsg] = useState<{ field: string; text: string; error?: boolean; undo?: string } | null>(null)
+  const [generating, setGenerating] = useState<string | null>(null)
+  const onlyLocal =
+    settings.backups.local && !settings.backups.groq && !settings.backups.cloudflare && !settings.backups.gemini
+  const { name, role } = settings.profile
+  const names = [...new Set([...settings.saved.names, ...(name ? [name] : [])])]
+  const knownRoles = ROLE_GROUPS.flatMap((g) => g.roles)
+  const myRoles = [...new Set([...settings.saved.roles, ...(role && !knownRoles.includes(role) ? [role] : [])])]
   const mode = settings.mode
   const ctx = settings.contexts[mode] as unknown as Record<string, string>
 
@@ -52,90 +238,204 @@ export function ModePage({
     })
   }
 
+  // Choosing another name or role keeps the old one in the list, so it can be picked again.
+  const keep = (list: string[], ...items: string[]): string[] => [
+    ...new Set([...list, ...items.filter((x) => x && x.trim())])
+  ]
+  const setName = (next: string): void =>
+    update({ profile: { ...settings.profile, name: next }, saved: { ...settings.saved, names: keep(settings.saved.names, name, next) } })
+  const setRole = (next: string): void =>
+    update({
+      profile: { ...settings.profile, role: next },
+      saved: {
+        ...settings.saved,
+        roles: keep(settings.saved.roles, ...[role, next].filter((r) => !knownRoles.includes(r)))
+      }
+    })
+
+  // Success notes (with Undo) fade away by themselves after a few seconds; errors stay.
+  useEffect(() => {
+    if (!importMsg || importMsg.error) return
+    const t = setTimeout(() => setImportMsg(null), 8000)
+    return () => clearTimeout(t)
+  }, [importMsg])
+
+  // Deleting the name or role in use clears it, so nothing deleted stays on screen.
+  const removeName = (item: string): void =>
+    update({
+      profile: { ...settings.profile, name: name === item ? '' : name },
+      saved: { ...settings.saved, names: settings.saved.names.filter((n) => n !== item) }
+    })
+  const removeRole = (item: string): void =>
+    update({
+      profile: { ...settings.profile, role: role === item ? '' : role },
+      saved: { ...settings.saved, roles: settings.saved.roles.filter((r) => r !== item) }
+    })
+
+  const generate = async (key: string): Promise<void> => {
+    if (!role) return setImportMsg({ field: key, text: 'Choose your role first (About you).', error: true })
+    setGenerating(key)
+    setImportMsg(null)
+    const res = await window.api.generateSkills({ role, name })
+    setGenerating(null)
+    if (!res.ok) return setImportMsg({ field: key, text: res.error, error: true })
+    const before = ctx[key] ?? ''
+    setField(key, res.data.text)
+    setImportMsg({
+      field: key,
+      text: 'Done ✓',
+      undo: before
+    })
+  }
+
   const importInto = async (key: string): Promise<void> => {
     const res = await window.api.importFile()
     if (!res.ok) return setImportMsg({ field: key, text: res.error, error: true })
     if (!res.data) return
     setField(key, res.data.text)
-    setImportMsg({ field: key, text: `${res.data.name} se ${res.data.text.length.toLocaleString()} characters liye.` })
+    setImportMsg({ field: key, text: `Added ${res.data.text.length.toLocaleString()} characters from ${res.data.name}.` })
   }
 
+  const filled = FIELDS[mode].filter((f) => (ctx[f.key] ?? '').trim()).length
+
   return (
-    <div className="page page-mode">
+    <div className="page settings-page">
       <header className="page-head">
-        <h2>Meeting Mode</h2>
-        <p className="muted">Choose the meeting type and add context. Better context means better answers.</p>
+        <h2>Meeting</h2>
+        <p className="muted">Pick the kind of meeting and add your details. The more the AI knows, the better it answers.</p>
       </header>
 
-      <div className="mode-cards">
-        {(Object.keys(MODE_INFO) as MeetingMode[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className={`mode-card ${mode === m ? 'active' : ''}`}
-            onClick={() => update({ mode: m })}
-          >
-            <span className="mode-icon">
-              <Icon name={MODE_INFO[m].icon} size={22} />
-            </span>
-            <span className="mode-title">{MODE_INFO[m].label}</span>
-            <span className="mode-desc">{MODE_INFO[m].description}</span>
-            {mode === m && (
-              <span className="mode-check">
-                <Icon name="check" size={14} />
+      <Section title="Meeting type">
+        <div className="mode-cards" role="radiogroup" aria-label="Meeting type">
+          {(Object.keys(MODE_INFO) as MeetingMode[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              className={`mode-card ${mode === m ? 'active' : ''}`}
+              onClick={() => update({ mode: m })}
+            >
+              <span className="mode-top">
+                <span className="mode-icon">
+                  <Icon name={MODE_INFO[m].icon} size={20} />
+                </span>
+                <span className="mode-radio" />
               </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      <Card title="About You" icon={<Icon name="user" />} subtitle="Answers are written as you.">
-        <div className="grid-2">
-          <Field label="Your name">
-            <input
-              value={settings.profile.name}
-              placeholder="Muzammil"
-              onChange={(e) => update({ profile: { ...settings.profile, name: e.target.value } })}
-            />
-          </Field>
-          <Field label="Your role">
-            <input
-              value={settings.profile.role}
-              placeholder="React Native developer, 4 years experience"
-              onChange={(e) => update({ profile: { ...settings.profile, role: e.target.value } })}
-            />
-          </Field>
+              <span className="mode-title">{MODE_INFO[m].label}</span>
+              <span className="mode-desc">{MODE_INFO[m].description}</span>
+            </button>
+          ))}
         </div>
-      </Card>
+      </Section>
 
-      <Card title={`${MODE_INFO[mode].label} context`} icon={<Icon name="file" />}>
-        <div className="fields">
+      <Section title="About you" desc="Answers are written as if you are speaking.">
+        <Group>
+          <div className="form-grid">
+            <div className="form-field">
+              <span>Your name</span>
+              <PickOrAdd
+                value={settings.profile.name}
+                groups={[{ group: 'Saved names', items: names, removable: true }]}
+                placeholder="Choose your name"
+                addLabel="Add a name…"
+                addPlaceholder="Your name"
+                onPick={(next) => setName(next)}
+                onAdd={(next) => setName(next)}
+                onRemove={removeName}
+              />
+            </div>
+            <div className="form-field">
+              <span>Your role</span>
+              <PickOrAdd
+                value={settings.profile.role}
+                groups={[
+                  ...(myRoles.length ? [{ group: 'My roles', items: myRoles, removable: true }] : []),
+                  ...ROLE_GROUPS.map((g) => ({ group: g.group, items: g.roles }))
+                ]}
+                placeholder="Choose your role"
+                addLabel="Custom role…"
+                addPlaceholder="Example: MERN Stack & AI Engineer"
+                onPick={(next) => setRole(next)}
+                onAdd={(next) => setRole(next)}
+                onRemove={removeRole}
+              />
+            </div>
+          </div>
+        </Group>
+      </Section>
+
+      <Section
+        title={`${MODE_INFO[mode].label} details`}
+        desc="Stays on this computer and is sent only to the AI that writes your answers."
+        action={
+          <span className="ctx-count">
+            {filled} of {FIELDS[mode].length} filled
+          </span>
+        }
+      >
+        <div className="ctx-grid">
           {FIELDS[mode].map((f) => {
             const key = f.key
+            const value = ctx[key] ?? ''
             return (
-              <Field
-                key={key}
-                label={f.label}
-                hint={importMsg?.field === key ? importMsg.text : undefined}
-                action={
-                  f.importable ? (
+              <div key={key} className={`ctx-field${f.rows >= 5 ? ' big' : ''}`}>
+                <div className="ctx-head">
+                  <span className={`ctx-dot${value.trim() ? ' done' : ''}`}>
+                    {value.trim() ? <Icon name="check" size={11} /> : null}
+                  </span>
+                  <b>{f.label}</b>
+                  <span className="spacer" />
+                  {value && <span className="ctx-len">{value.length.toLocaleString()} characters</span>}
+                  {f.generate && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      disabled={generating === key}
+                      onClick={() => void generate(key)}
+                      title={settings.profile.role ? `Write skills for: ${settings.profile.role}` : 'Choose your role first'}
+                    >
+                      {generating === key ? <Spinner small /> : <Icon name="sparkle" size={14} />}
+                      {generating === key ? 'Writing…' : 'Generate with AI'}
+                    </button>
+                  )}
+                  {f.importable && (
                     <button type="button" className="btn btn-ghost btn-xs" onClick={() => importInto(key)}>
                       <Icon name="upload" size={14} /> Upload file
                     </button>
-                  ) : undefined
-                }
-              >
+                  )}
+                </div>
                 <textarea
                   rows={f.rows}
-                  value={ctx[key] ?? ''}
+                  value={value}
                   placeholder={f.placeholder}
                   onChange={(e) => setField(key, e.target.value)}
                 />
-              </Field>
+                {generating === key && onlyLocal && (
+                  <span className="ctx-msg wait">Using the AI on your graphics card: this takes about 10 seconds…</span>
+                )}
+                {importMsg?.field === key && (
+                  <span className={`ctx-msg${importMsg.error ? ' err' : ''}`}>
+                    {importMsg.text}
+                    {importMsg.undo !== undefined && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => {
+                          setField(key, importMsg.undo ?? '')
+                          setImportMsg(null)
+                        }}
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
             )
           })}
         </div>
-      </Card>
+      </Section>
     </div>
   )
 }

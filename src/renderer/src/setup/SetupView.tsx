@@ -2,19 +2,21 @@ import type { PublicState, Settings } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { Logo, TitleBar } from '../components/TitleBar'
 import { Spinner } from '../components/ui'
-import { MODE_INFO } from '../lib/options'
+import { MODE_INFO, STYLE_OPTIONS } from '../lib/options'
 import { AnswerPage } from './AnswerPage'
 import { HelpPage } from './HelpPage'
 import { ModePage } from './ModePage'
 import { SettingsPage } from './SettingsPage'
 
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
+
 export type SetupTab = 'mode' | 'answer' | 'settings' | 'help'
 
 const TABS: { id: SetupTab; label: string; icon: string }[] = [
-  { id: 'mode', label: 'Meeting Mode', icon: 'briefcase' },
-  { id: 'answer', label: 'Answer Controls', icon: 'sliders' },
+  { id: 'mode', label: 'Meeting', icon: 'briefcase' },
+  { id: 'answer', label: 'Answers', icon: 'sparkle' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
-  { id: 'help', label: 'Help & Hotkeys', icon: 'help' }
+  { id: 'help', label: 'Help', icon: 'help' }
 ]
 
 export function SetupView({
@@ -41,6 +43,22 @@ export function SetupView({
   onResume: () => void
 }) {
   const s = state.settings
+  // A one-line check before starting: is there something to listen and something to answer?
+  const canListen = (s.localStt && state.localStt.state !== 'error') || (s.groqStt && state.hasApiKey)
+  const canAnswer = s.answerOrder.some(
+    (id) =>
+      s.backups[id] &&
+      (id === 'groq'
+        ? state.hasApiKey
+        : id === 'local'
+          ? state.localLlm.state !== 'missing' && state.localLlm.state !== 'error'
+          : !!state.providers.find((p) => p.id === id)?.configured)
+  )
+  const problem = !canListen
+    ? 'Listening is off · open Settings'
+    : !canAnswer
+      ? 'No AI can answer · open Settings'
+      : null
 
   return (
     <div className="setup">
@@ -62,28 +80,36 @@ export function SetupView({
               >
                 <Icon name={t.icon} />
                 <span>{t.label}</span>
-                {t.id === 'settings' && !state.hasApiKey && <span className="dot-warn" title="API key missing" />}
+                {t.id === 'settings' && problem && <span className="dot-warn" title={problem} />}
               </button>
             ))}
           </div>
 
-          <div className="start-box">
-            <div className="start-summary">
-              <span className="muted small">Mode</span>
-              <b>{MODE_INFO[s.mode].label}</b>
-              <span className="muted small">
-                {s.answerLength} · {s.answerStyle} · {s.nativeLanguage}
+          <div className="start-panel">
+            <button type="button" className="start-mode" onClick={() => onTab('mode')} title="Change the meeting type">
+              <span className="start-mode-icon">
+                <Icon name={MODE_INFO[s.mode].icon} size={18} />
               </span>
-            </div>
-            {!state.hasApiKey && (
-              <button type="button" className="warn-box" onClick={() => onTab('settings')}>
-                <Icon name="key" size={16} /> Add a Groq key in Settings first
-              </button>
-            )}
+              <span className="start-mode-text">
+                <b>{MODE_INFO[s.mode].label}</b>
+                <span>
+                  {cap(s.answerLength)} · {STYLE_OPTIONS.find((o) => o.value === s.answerStyle)?.label} · {s.nativeLanguage}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`start-ready ${problem ? 'bad' : 'ok'}`}
+              onClick={() => onTab('settings')}
+              title="Who listens and who answers"
+            >
+              <span className="start-ready-dot" />
+              {problem ?? 'Ready to start'}
+            </button>
             {error && <p className="msg err">{error}</p>}
-            <button type="button" className="start-button" onClick={onStart} disabled={starting}>
-              <span className="start-ring">{starting ? <Spinner /> : <Icon name="mic" size={26} />}</span>
-              <span>{starting ? 'Starting…' : 'Start Listening'}</span>
+            <button type="button" className="start-cta" onClick={onStart} disabled={starting}>
+              {starting ? <Spinner small /> : <Icon name="mic" size={18} />}
+              {starting ? 'Starting…' : 'Start listening'}
             </button>
             {hasSession && (
               <button type="button" className="btn btn-ghost btn-sm full" onClick={onResume}>

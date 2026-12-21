@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import type { BackupProviderId, LocalEngineStatus, ProviderId, PublicState, Settings } from '@shared/types'
+import { useRef, useState, type DragEvent, type ReactNode } from 'react'
+import type { ListenerId, LocalEngineStatus, ProviderId, PublicState, Settings } from '@shared/types'
 import { Icon } from '../components/Icon'
-import { Card, Spinner } from '../components/ui'
+import { Spinner } from '../components/ui'
 import { formatDuration, useNow } from '../lib/limits'
+import { Section, Switch } from './settingsUi'
 
 type PillKind = 'inuse' | 'ready' | 'busy' | 'off' | 'missing' | 'loading' | 'error'
 interface Pill {
@@ -15,12 +16,7 @@ const NAMES: Record<ProviderId, string> = {
   groq: 'Groq',
   cloudflare: 'Cloudflare',
   gemini: 'Gemini',
-  local: 'Local AI (your graphics card)'
-}
-
-const KEY_LINKS: Record<BackupProviderId, string> = {
-  cloudflare: 'https://dash.cloudflare.com/profile/api-tokens',
-  gemini: 'https://aistudio.google.com/apikey'
+  local: 'Local AI'
 }
 
 function StatusPill({ pill }: { pill: Pill }) {
@@ -29,62 +25,6 @@ function StatusPill({ pill }: { pill: Pill }) {
       {pill.kind === 'loading' ? <Spinner small /> : <span className="pill-dot" />}
       {pill.text}
     </span>
-  )
-}
-
-function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      title={on ? 'On: click to turn off' : 'Off: click to turn on'}
-      className={`switch ${on ? 'on' : ''}`}
-      onClick={() => onChange(!on)}
-    >
-      <span />
-    </button>
-  )
-}
-
-function Row({
-  num,
-  name,
-  role,
-  sub,
-  pill,
-  toggle,
-  actions,
-  children
-}: {
-  num: number
-  name: string
-  role: string
-  sub: string
-  pill: Pill
-  toggle?: ReactNode
-  actions?: ReactNode
-  children?: ReactNode
-}) {
-  return (
-    <div className={`chain-row ${pill.kind}`}>
-      <div className="chain-line">
-        <span className="chain-num">{num}</span>
-        <div className="chain-main">
-          <div className="chain-name">
-            <b>{name}</b>
-            <span className={`chain-role ${role === 'Main' ? 'main' : ''}`}>{role}</span>
-          </div>
-          <span className="chain-sub">{sub}</span>
-        </div>
-        <StatusPill pill={pill} />
-        {actions}
-        <span className="chain-toggle">{toggle}</span>
-      </div>
-      {pill.kind === 'error' && pill.title && <p className="msg err chain-msg">{pill.title}</p>}
-      {children}
-    </div>
   )
 }
 
@@ -107,289 +47,353 @@ function enginePill(st: LocalEngineStatus, on: boolean, inUse: boolean, stoppedT
     case 'error':
       return { kind: 'error', text: 'Problem', title: st.message }
     default:
-      return inUse ? { kind: 'inuse', text: 'In use now' } : { kind: 'ready', text: 'Standby' }
+      return inUse ? { kind: 'inuse', text: 'In use' } : { kind: 'ready', text: 'Standby' }
   }
 }
 
-/** Inline editor for a backup provider's key. */
-function KeyEditor({
-  id,
-  configured,
-  onState,
-  onDone
-}: {
-  id: BackupProviderId
-  configured: boolean
-  onState: (s: PublicState) => void
-  onDone: () => void
-}) {
-  const [key, setKey] = useState('')
-  const [account, setAccount] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
-  const needsAccount = id === 'cloudflare'
+/** The list with one entry moved up (-1) or down (+1). */
+function moved<T>(order: T[], id: T, dir: -1 | 1): T[] {
+  const i = order.indexOf(id)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= order.length) return order
+  const next = [...order]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return next
+}
 
-  const save = async (): Promise<void> => {
-    setBusy(true)
-    onState(await window.api.setProvider(id, key.trim(), account.trim()))
-    const res = await window.api.testProvider(id)
-    setBusy(false)
-    if (res.ok) onDone()
-    else setMsg({ text: res.error, ok: false })
+/** Main for the first one that is on and set up, then Backup 1, 2…; nothing for the rest. */
+function roles<T>(order: T[], isOn: (id: T) => boolean): Map<T, string | undefined> {
+  let n = 0
+  return new Map(order.map((id) => [id, isOn(id) ? (n++ === 0 ? 'Main' : `Backup ${n - 1}`) : undefined]))
+}
+
+interface DragProps {
+  dragging: boolean
+  onDragOver: (e: DragEvent<HTMLDivElement>) => void
+  onDrop: (e: DragEvent<HTMLDivElement>) => void
+}
+
+/**
+ * Drag-to-reorder for one list. Rows move while dragging so the new order (and Main / Backup
+ * labels) show before letting go; the order is saved on drop. Arrow keys on the handle also move it.
+ */
+function useReorder<T extends string>(order: T[], save: (next: T[]) => void, names: (id: T) => string) {
+  const [dragging, setDragging] = useState<T | null>(null)
+  const [preview, setPreview] = useState<T[] | null>(null)
+  const previewRef = useRef<T[] | null>(null)
+  const list = preview ?? order
+
+  const show = (next: T[] | null): void => {
+    previewRef.current = next
+    setPreview(next)
+  }
+  const finish = (): void => {
+    const next = previewRef.current
+    if (next && next.join() !== order.join()) save(next)
+    setDragging(null)
+    show(null)
   }
 
+  const handle = (id: T): ReactNode => (
+    <span
+      className="eng-grip"
+      draggable
+      role="button"
+      tabIndex={0}
+      title="Drag up or down to change the order"
+      aria-label={`Move ${names(id)}: drag, or use the up and down arrow keys`}
+      onDragStart={(e: DragEvent<HTMLSpanElement>) => {
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', id)
+        const row = e.currentTarget.closest('.eng-row')
+        if (row) e.dataTransfer.setDragImage(row, 24, 24)
+        setDragging(id)
+        show([...order])
+      }}
+      onDragEnd={finish}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+        e.preventDefault()
+        save(moved(order, id, e.key === 'ArrowUp' ? -1 : 1))
+      }}
+    >
+      <Icon name="grip" size={18} />
+    </span>
+  )
+
+  const rowProps = (id: T): DragProps => ({
+    dragging: dragging === id,
+    onDragOver: (e) => {
+      if (dragging === null) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      const cur = previewRef.current ?? order
+      if (id === dragging || cur.indexOf(id) < 0) return
+      const next = cur.filter((x) => x !== dragging)
+      next.splice(cur.indexOf(id), 0, dragging)
+      if (next.join() !== cur.join()) show(next)
+    },
+    onDrop: (e) => {
+      e.preventDefault()
+      finish()
+    }
+  })
+
+  return { list, handle, rowProps }
+}
+
+/** One engine in an ordered list: handle, rank, name and role, status, action, switch. */
+function EngineRow({
+  rank,
+  name,
+  role,
+  desc,
+  pill,
+  grip,
+  drag,
+  toggle,
+  action
+}: {
+  rank: number
+  name: string
+  role?: string
+  desc: string
+  pill: Pill
+  grip: ReactNode
+  drag: DragProps
+  toggle?: ReactNode
+  action?: ReactNode
+}) {
   return (
-    <div className="chain-edit">
-      <div className="key-input">
-        {needsAccount && (
-          <input
-            className="account-label"
-            value={account}
-            placeholder="Account ID"
-            onChange={(e) => setAccount(e.target.value)}
-            spellCheck={false}
-          />
-        )}
-        <input
-          type="password"
-          value={key}
-          placeholder={needsAccount ? 'API token' : 'API key'}
-          onChange={(e) => setKey(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy || !key.trim() || (needsAccount && !account.trim())}
-          onClick={() => void save()}
-        >
-          {busy ? <Spinner small /> : 'Save & Test'}
-        </button>
+    <div
+      className={`eng-row ${pill.kind}${drag.dragging ? ' dragging' : ''}`}
+      onDragOver={drag.onDragOver}
+      onDrop={drag.onDrop}
+    >
+      <div className="eng-line">
+        {grip}
+        <span className="eng-rank">{rank}</span>
+        <div className="eng-text">
+          <span className="eng-name">
+            {name}
+            {role && <span className={`eng-role${role === 'Main' ? ' main' : ''}`}>{role}</span>}
+          </span>
+          <span className="eng-desc">{desc}</span>
+        </div>
+        {action}
+        <StatusPill pill={pill} />
+        <span className="eng-toggle">{toggle}</span>
       </div>
-      <div className="chain-edit-foot">
-        <button type="button" className="link" onClick={() => window.api.openExternal(KEY_LINKS[id])}>
-          Get a free key <Icon name="external" size={13} />
-        </button>
-        {configured && (
-          <button
-            type="button"
-            className="link danger"
-            onClick={async () => {
-              onState(await window.api.setProvider(id, ''))
-              onDone()
-            }}
-          >
-            Remove key
-          </button>
-        )}
-      </div>
-      {msg && <p className={`msg ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</p>}
+      {pill.kind === 'error' && pill.title && <p className="eng-msg">{pill.title}</p>}
     </div>
   )
 }
 
-/**
- * One card that shows, in order, who listens and who answers: what is main, what is a backup,
- * what is switched on and what is working right now.
- */
-export function EnginesCard({
+/** Who is listening and who is answering right now, and the two ordered lists of engines. */
+export function EngineSections({
   state,
-  onState,
   update
 }: {
   state: PublicState
-  onState: (s: PublicState) => void
   update: (patch: Partial<Settings>) => void
 }) {
   const now = useNow(15_000)
-  const [editing, setEditing] = useState<BackupProviderId | null>(null)
-  const [testing, setTesting] = useState<ProviderId | null>(null)
-  const [testMsg, setTestMsg] = useState<{ id: ProviderId; text: string; ok: boolean } | null>(null)
   const s = state.settings
   const { ai, localStt, localLlm } = state
   const usable = state.accounts.filter((a) => !a.invalid).length
+  const configured = (id: ProviderId): boolean => !!state.providers.find((x) => x.id === id)?.configured
 
-  // Who answers next: the last one used, unless Groq is busy and nothing has answered since.
-  const backupReady = (id: ProviderId): boolean =>
-    id === 'local'
-      ? s.backups.local && localLlm.state !== 'missing' && localLlm.state !== 'error'
-      : id !== 'groq' && s.backups[id] && !!state.providers.find((x) => x.id === id)?.configured && !ai.busyUntil[id]
-  const answering: ProviderId | null =
-    ai.answers === 'groq' && state.groqBusyUntil
-      ? ((['cloudflare', 'gemini', 'local'] as ProviderId[]).find(backupReady) ?? null)
-      : ai.answers
+  // Who does the work next: the first one in each list that is on and able to.
+  const groqFree = state.hasApiKey && !state.groqBusyUntil
+  const engineReady = (id: ProviderId): boolean =>
+    !s.backups[id]
+      ? false
+      : id === 'groq'
+        ? groqFree
+        : id === 'local'
+          ? localLlm.state !== 'missing' && localLlm.state !== 'error'
+          : configured(id) && !ai.busyUntil[id]
+  const answering = s.answerOrder.find(engineReady) ?? null
+  const listenerReady = (id: ListenerId): boolean =>
+    id === 'local' ? s.localStt && localStt.state === 'ready' : s.groqStt && groqFree
+  const listening = s.listenOrder.find(listenerReady) ?? null
 
-  const busyPill = (until: number): Pill => ({ kind: 'busy', text: `Busy · back in ${formatDuration(until - now)}` })
+  const listenDrag = useReorder(s.listenOrder, (next) => update({ listenOrder: next }), (id) =>
+    id === 'local' ? 'Local Whisper' : 'Groq Whisper'
+  )
+  const answerDrag = useReorder(s.answerOrder, (next) => update({ answerOrder: next }), (id) => NAMES[id])
+  const listenRoles = roles(listenDrag.list, (id) => (id === 'local' ? s.localStt : s.groqStt && state.hasApiKey))
+  const answerRoles = roles(
+    answerDrag.list,
+    (id) => s.backups[id] && (id === 'groq' ? state.hasApiKey : id === 'local' || configured(id))
+  )
 
-  // ---- listening ----
-  const localSttWorks = s.localStt && localStt.state === 'ready'
-  const listenLocalPill = enginePill(localStt, s.localStt, ai.listening === 'local', 'Starting soon')
-  const listenGroqPill: Pill = !state.hasApiKey
-    ? { kind: 'missing', text: 'No Groq account' }
-    : state.groqBusyUntil
-      ? busyPill(state.groqBusyUntil)
-      : !localSttWorks || ai.listening === 'groq'
-        ? { kind: 'inuse', text: 'In use now' }
-        : { kind: 'ready', text: 'Standby' }
-
-  // ---- answers ----
-  const groqPill: Pill = !state.hasApiKey
-    ? { kind: 'missing', text: 'No account' }
-    : state.groqBusyUntil
-      ? busyPill(state.groqBusyUntil)
-      : answering === 'groq'
-        ? { kind: 'inuse', text: 'In use now' }
-        : { kind: 'ready', text: 'Ready' }
-
-  const backupPill = (id: BackupProviderId): Pill => {
-    const p = state.providers.find((x) => x.id === id)
-    if (!p?.configured) return { kind: 'missing', text: 'No key' }
+  const busyPill = (until: number): Pill => ({ kind: 'busy', text: `Busy · ${formatDuration(until - now)}` })
+  const groqPill = (on: boolean, inUse: boolean): Pill =>
+    !on
+      ? { kind: 'off', text: 'Off' }
+      : !state.hasApiKey
+        ? { kind: 'missing', text: 'No account' }
+        : state.groqBusyUntil
+          ? busyPill(state.groqBusyUntil)
+          : inUse
+            ? { kind: 'inuse', text: 'In use' }
+            : { kind: 'ready', text: 'Standby' }
+  const backupPill = (id: 'cloudflare' | 'gemini'): Pill => {
+    if (!configured(id)) return { kind: 'missing', text: 'Not set up' }
     if (!s.backups[id]) return { kind: 'off', text: 'Off' }
     const until = ai.busyUntil[id]
     if (until) return busyPill(until)
-    return answering === id ? { kind: 'inuse', text: 'In use now' } : { kind: 'ready', text: 'Standby' }
+    return answering === id ? { kind: 'inuse', text: 'In use' } : { kind: 'ready', text: 'Standby' }
   }
-  const localPill = enginePill(localLlm, s.backups.local, answering === 'local', 'Loads during a meeting')
+  const setOn = (id: ProviderId, on: boolean): void => update({ backups: { ...s.backups, [id]: on } })
 
-  const setBackup = (id: keyof Settings['backups'], on: boolean): void =>
-    update({ backups: { ...s.backups, [id]: on } })
+  const installButton = (st: LocalEngineStatus, on: boolean, size: string, install: () => void): ReactNode =>
+    on && (st.state === 'missing' || st.state === 'error') ? (
+      <button type="button" className="btn btn-primary btn-sm" onClick={install}>
+        {st.state === 'error' ? 'Try again' : `Install · ${size}`}
+      </button>
+    ) : null
 
-  const test = async (id: ProviderId): Promise<void> => {
-    setTesting(id)
-    setTestMsg(null)
-    const res = await window.api.testProvider(id as BackupProviderId | 'local')
-    setTesting(null)
-    setTestMsg({ id, ...(res.ok ? { text: 'Works ✓', ok: true } : { text: res.error, ok: false }) })
-  }
-
-  const listeningNow = localSttWorks && ai.listening === 'local' ? 'your graphics card' : 'Groq'
-  const answersNow = !answering
-    ? 'nobody: everything is busy or off'
-    : answering === 'local'
-      ? 'your graphics card (local AI)'
-      : NAMES[answering]
-
-  const backupRow = (id: BackupProviderId, num: number, role: string, sub: string) => {
-    const p = state.providers.find((x) => x.id === id)
-    return (
-      <Row
-        num={num}
-        name={NAMES[id]}
-        role={role}
-        sub={sub}
-        pill={backupPill(id)}
-        toggle={p?.configured ? <Switch on={s.backups[id]} onChange={(v) => setBackup(id, v)} label={NAMES[id]} /> : undefined}
-        actions={
-          <>
-            {p?.configured && (
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!!testing} onClick={() => void test(id)}>
-                {testing === id ? <Spinner small /> : 'Test'}
-              </button>
-            )}
-            <button
-              type="button"
-              className={`btn btn-sm ${p?.configured ? 'btn-ghost' : 'btn-primary'}`}
-              onClick={() => setEditing(editing === id ? null : id)}
-            >
-              {p?.configured ? 'Key' : 'Add key'}
-            </button>
-          </>
-        }
-      >
-        {editing === id && (
-          <KeyEditor id={id} configured={!!p?.configured} onState={onState} onDone={() => setEditing(null)} />
-        )}
-        {testMsg?.id === id && <p className={`msg chain-msg ${testMsg.ok ? 'ok' : 'err'}`}>{testMsg.text}</p>}
-      </Row>
-    )
-  }
+  const listeningName = !listening ? 'Nobody' : listening === 'local' ? 'Your graphics card' : 'Groq Whisper'
+  const answeringName = !answering ? 'Nobody' : answering === 'local' ? 'Your graphics card' : NAMES[answering]
 
   return (
-    <Card
-      title="Who listens and who answers"
-      icon={<Icon name="sliders" />}
-      subtitle="The app always uses the first one in each list that is on and working. A backup only takes over when everything above it is busy, then hands back by itself."
-    >
-      <div className="chain-now">
-        <span>
-          <Icon name="mic" size={14} /> Listening now: <b>{listeningNow}</b>
-        </span>
-        <span>
-          <Icon name="chat" size={14} /> Answering now: <b>{answersNow}</b>
-        </span>
+    <>
+      <div className="now-strip">
+        <div className={`now-tile${listening ? '' : ' none'}`}>
+          <span className="now-icon">
+            <Icon name="mic" size={18} />
+          </span>
+          <span className="now-text">
+            <span className="now-label">Listening now</span>
+            <b>{listeningName}</b>
+            <span className="now-sub">
+              {!listening
+                ? 'Everything is off or not ready'
+                : listening === 'local'
+                  ? 'Local Whisper · free, no limit'
+                  : 'Online · uses the Groq limit'}
+            </span>
+          </span>
+        </div>
+        <div className={`now-tile${answering ? '' : ' none'}`}>
+          <span className="now-icon">
+            <Icon name="chat" size={18} />
+          </span>
+          <span className="now-text">
+            <span className="now-label">Answering now</span>
+            <b>{answeringName}</b>
+            <span className="now-sub">
+              {!answering
+                ? 'Everything is off or busy'
+                : answering === 'local'
+                  ? 'Local AI · works offline, slower'
+                  : answering === 'groq'
+                    ? 'Fastest and best'
+                    : 'Free backup'}
+            </span>
+          </span>
+        </div>
       </div>
 
-      <div className="chain">
-        <p className="chain-title">
-          <Icon name="mic" size={15} /> Listening <span className="muted">· turns what is said into text</span>
-        </p>
-        <Row
-          num={1}
-          name="Your graphics card"
-          role="Main"
-          sub={`Local Whisper · free, no limit${localStt.model ? ` · ${localStt.model}` : ''}`}
-          pill={listenLocalPill}
-          toggle={<Switch on={s.localStt} onChange={(v) => update({ localStt: v })} label="Local Whisper" />}
-          actions={
-            s.localStt &&
-            (localStt.state === 'missing' || localStt.state === 'error') && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void window.api.installLocalStt()}>
-                {localStt.state === 'error' ? 'Try again' : `Install (${localStt.gpu ? '1.3 GB' : '200 MB'})`}
-              </button>
+      <Section
+        title="Listening"
+        desc="Turns what is said into text. The top one that is on does the work; the ones below take over if it fails. Drag to reorder."
+      >
+        <div className="eng-list">
+          {listenDrag.list.map((id, i) =>
+            id === 'local' ? (
+              <EngineRow
+                key={id}
+                rank={i + 1}
+                grip={listenDrag.handle(id)}
+                drag={listenDrag.rowProps(id)}
+                name="Your graphics card"
+                role={listenRoles.get(id)}
+                desc="Local Whisper · free, no limit"
+                pill={enginePill(localStt, s.localStt, listening === 'local', 'Starting soon')}
+                action={installButton(localStt, s.localStt, localStt.gpu ? '1.3 GB' : '200 MB', () => void window.api.installLocalStt())}
+                toggle={<Switch on={s.localStt} onChange={(v) => update({ localStt: v })} label="Local Whisper" />}
+              />
+            ) : (
+              <EngineRow
+                key={id}
+                rank={i + 1}
+                grip={listenDrag.handle(id)}
+                drag={listenDrag.rowProps(id)}
+                name="Groq Whisper"
+                role={listenRoles.get(id)}
+                desc="Online · uses the Groq daily limit"
+                pill={groqPill(s.groqStt, listening === 'groq')}
+                toggle={<Switch on={s.groqStt} onChange={(v) => update({ groqStt: v })} label="Groq Whisper" />}
+              />
             )
-          }
-        />
-        <Row num={2} name="Groq Whisper" role="Backup" sub="Uses your Groq daily limit" pill={listenGroqPill} />
-      </div>
-
-      <div className="chain">
-        <p className="chain-title">
-          <Icon name="chat" size={15} /> Translation and answers
-        </p>
-        <Row
-          num={1}
-          name="Groq"
-          role="Main"
-          sub={`Fastest and best · ${usable} account${usable === 1 ? '' : 's'}, switches between them by itself`}
-          pill={groqPill}
-        />
-        {backupRow('cloudflare', 2, 'Backup 1', 'Free · fast (gpt-oss-20b)')}
-        {backupRow('gemini', 3, 'Backup 2', 'Free · Gemini Flash-Lite')}
-        <Row
-          num={4}
-          name="Your graphics card"
-          role="Last backup"
-          sub={`Local AI${localLlm.model ? ` · ${localLlm.model}` : ''} · works without internet, slower and simpler`}
-          pill={localPill}
-          toggle={<Switch on={s.backups.local} onChange={(v) => setBackup('local', v)} label="Local AI" />}
-          actions={
-            <>
-              {localLlm.state === 'ready' && (
-                <button type="button" className="btn btn-ghost btn-sm" disabled={!!testing} onClick={() => void test('local')}>
-                  {testing === 'local' ? <Spinner small /> : 'Test'}
-                </button>
-              )}
-              {s.backups.local && (localLlm.state === 'missing' || localLlm.state === 'error') && (
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void window.api.installLocalLlm()}>
-                  {localLlm.state === 'error' ? 'Try again' : `Install (${localLlm.gpu ? '3.4 GB' : '3 GB'})`}
-                </button>
-              )}
-            </>
-          }
-        >
-          {testMsg?.id === 'local' && (
-            <p className={`msg chain-msg ${testMsg.ok ? 'ok' : 'err'}`}>{testMsg.text}</p>
           )}
-        </Row>
-      </div>
+        </div>
+        {!s.localStt && !s.groqStt && <p className="s-warn">Both are off, so nothing will hear the meeting. Turn one on.</p>}
+      </Section>
 
-      <div className="chain-legend">
-        <StatusPill pill={{ kind: 'inuse', text: 'In use now' }} />
-        <StatusPill pill={{ kind: 'ready', text: 'Standby: takes over if needed' }} />
-        <StatusPill pill={{ kind: 'busy', text: 'Busy: limit reached' }} />
-        <StatusPill pill={{ kind: 'off', text: 'Off' }} />
-      </div>
-    </Card>
+      <Section
+        title="Translation and answers"
+        desc="The top one that is on writes everything; the ones below take over when it is busy, then hand back. Drag to reorder."
+      >
+        <div className="eng-list">
+          {answerDrag.list.map((id, i) => {
+            const rank = i + 1
+            const grip = answerDrag.handle(id)
+            const drag = answerDrag.rowProps(id)
+            const role = answerRoles.get(id)
+            if (id === 'groq')
+              return (
+                <EngineRow
+                  key={id}
+                  rank={rank}
+                  grip={grip}
+                  drag={drag}
+                  role={role}
+                  name="Groq"
+                  desc={`Online · fastest and best · ${usable} account${usable === 1 ? '' : 's'}`}
+                  pill={groqPill(s.backups.groq, answering === 'groq')}
+                  toggle={<Switch on={s.backups.groq} onChange={(v) => setOn('groq', v)} label="Groq" />}
+                />
+              )
+            if (id === 'local')
+              return (
+                <EngineRow
+                  key={id}
+                  rank={rank}
+                  grip={grip}
+                  drag={drag}
+                  role={role}
+                  name="Your graphics card"
+                  desc={`Local AI${localLlm.model ? ` · ${localLlm.model}` : ''} · works offline, slower`}
+                  pill={enginePill(localLlm, s.backups.local, answering === 'local', 'Loads in meetings')}
+                  action={installButton(localLlm, s.backups.local, localLlm.gpu ? '3.4 GB' : '3 GB', () => void window.api.installLocalLlm())}
+                  toggle={<Switch on={s.backups.local} onChange={(v) => setOn('local', v)} label="Local AI" />}
+                />
+              )
+            return (
+              <EngineRow
+                key={id}
+                rank={rank}
+                grip={grip}
+                drag={drag}
+                role={role}
+                name={NAMES[id]}
+                desc={id === 'cloudflare' ? 'Online · free · gpt-oss-20b' : 'Online · free · Gemini Flash-Lite'}
+                pill={backupPill(id)}
+                toggle={
+                  <Switch on={s.backups[id]} disabled={!configured(id)} onChange={(v) => setOn(id, v)} label={NAMES[id]} />
+                }
+              />
+            )
+          })}
+        </div>
+        {!s.answerOrder.some((id) => s.backups[id]) && (
+          <p className="s-warn">Everything is off, so nothing will translate or answer. Turn one on.</p>
+        )}
+      </Section>
+    </>
   )
 }

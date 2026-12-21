@@ -87,7 +87,15 @@ Measured time to the first words of an answer: Groq 0.1–0.6 s, backups 0.7–1
 
 If Groq, Cloudflare and Gemini are all busy or there is no internet, answers come from a small model on your own graphics card: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` with **Qwen3.5-4B** (Q4_K_M, 3 GB; CUDA 12.4 build, because CUDA 13 no longer supports GTX 10-series cards). It is slower and simpler than the cloud models but has no limit. It is installed from **Settings → Who listens and who answers** into `%LOCALAPPDATA%\BreakLanguageBarrier\llm`, and it is loaded only during a live session, so the graphics card's memory is free the rest of the time.
 
-**Settings → Who listens and who answers** shows both lists in order (main first, then backups), which ones are switched on, and which one is working right now. Each backup can be switched off there.
+**Settings → Who listens and who answers** shows both lists in order (main first, then backups), which ones are switched on, and which one is working right now. Use the arrows to change the order (the top one that is on becomes the main) and the switch to turn any engine off, Groq included.
+
+### Meeting window
+
+When listening starts, the meeting window is pinned as a wide bar along the top of the screen, so the sides and bottom stay free for other work (**Settings → Meeting window** also offers "Under the camera" and "Right side"). Move or resize it and it opens there next time. The eye button in the meeting window sets how see-through it is (30–100%) and can put the window back in its place.
+
+### Tray and start with Windows
+
+The app keeps an icon in the tray by the clock: click it to open the app, right-click for **Start with Windows** and **Quit**. The close button hides the window to the tray. With **Start with Windows** on (the default), the app opens quietly in the tray when you sign in. Both are in **Settings → Windows**.
 
 ## Building an installer (.exe)
 
@@ -95,7 +103,7 @@ If Groq, Cloudflare and Gemini are all busy or there is no internet, answers com
 npm run dist
 ```
 
-This creates `BreakLanguageBarrier-Setup-1.0.0.exe` in the `release/` folder, which any Windows user can install. Without a code-signing certificate, Windows shows an "Unknown publisher" warning (More info → Run anyway).
+This creates `BreakLanguageBarrier-Setup-1.0.0.exe` in the `release/` folder, which any Windows user can install. The app starts once the installer finishes and from then on with Windows. Without a code-signing certificate, Windows shows an "Unknown publisher" warning (More info → Run anyway).
 
 ## How it works
 
@@ -131,7 +139,7 @@ Chat requests go to Groq first; when Groq is at its limit they go to Cloudflare,
 The free tier has per-day request limits and per-minute token limits, counted separately for each model and each account (at the time of writing: 100 requests a day per model, including Whisper). **Settings → Groq limits** shows what is left for every account and model, and the live overlay shows a small "N left" counter when the model that will run out first is getting low. When a limit is reached, the app switches to another account if you added one, otherwise it shows a message. Ways to save:
 
 - Add more than one Groq account in Settings.
-- Turn off **Answer Controls → "Detect questions and answer automatically"** and ask for answers only with `Ctrl+Shift+Space`.
+- Turn off **Answers → "Answer questions by themselves"** and ask for answers only with `Ctrl+Shift+Space`.
 - Keep different models for translation and answers (the default: `openai/gpt-oss-20b` and `openai/gpt-oss-120b`), so each has its own daily limit. **Turbo answers** puts both on the fast model, which is quicker but shares one limit.
 - Install local Whisper: then speech recognition uses no Groq requests at all.
 - Add the free backups (Cloudflare, Gemini) so answers keep coming when Groq runs out.
@@ -139,5 +147,5 @@ The free tier has per-day request limits and per-minute token limits, counted se
 ## Tips
 
 - Use **headphones**, otherwise the mic picks up the meeting audio again.
-- Before the meeting, add your CV or project details in Meeting Mode.
+- Before the meeting, add your CV or project details on the **Meeting** page.
 - macOS is not supported yet (system audio capture needs separate work).

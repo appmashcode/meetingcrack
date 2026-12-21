@@ -8,6 +8,7 @@ import type {
   ExtrasRequest,
   ExtrasResult,
   ComposeRequest,
+  SkillsRequest,
   ComposeResult,
   ExplainRequest,
   ExplainResult,
@@ -48,6 +49,8 @@ export interface Api {
   warmup(): Promise<void>
   explain(req: ExplainRequest): Promise<ApiResult<ExplainResult>>
   compose(req: ComposeRequest): Promise<ApiResult<ComposeResult>>
+  /** Skills & Portfolio notes written from the role alone. */
+  generateSkills(req: SkillsRequest): Promise<ApiResult<{ text: string }>>
   summary(req: SummaryRequest): Promise<ApiResult<SummaryResult>>
 
   copy(text: string): Promise<void>
@@ -57,6 +60,10 @@ export interface Api {
   windowInfo(): Promise<{ material: boolean; maximized: boolean }>
   onMaximized(cb: (maximized: boolean) => void): () => void
   close(): Promise<void>
+  /** Live preview of the meeting window's opacity (0.3-1). */
+  setOpacity(v: number): Promise<void>
+  /** Forget where the user moved the meeting window and put it back in its default place. */
+  resetOverlayPlace(): Promise<void>
   openExternal(url: string): Promise<void>
 
   onHotkey(cb: (action: HotkeyAction) => void): () => void
