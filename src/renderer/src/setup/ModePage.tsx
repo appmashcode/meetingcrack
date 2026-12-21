@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MeetingContexts, MeetingMode, Settings } from '@shared/types'
+import type { MeetingContexts, MeetingMode, PersonDetails, Settings } from '@shared/types'
+import { PERSON_FIELDS } from '@shared/defaults'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
 import { Group, Section } from './settingsUi'
+import { PersonForm, filledCount } from './PersonForm'
 import { MODE_INFO, ROLE_GROUPS } from '../lib/options'
 
 type ContextKey = keyof MeetingContexts['interview'] | keyof MeetingContexts['standup'] | keyof MeetingContexts['client']
@@ -57,7 +59,8 @@ function PickOrAdd({
   addPlaceholder,
   onPick,
   onAdd,
-  onRemove
+  onRemove,
+  onAddClick
 }: {
   value: string
   groups: PickGroup[]
@@ -67,6 +70,8 @@ function PickOrAdd({
   onPick: (v: string) => void
   onAdd: (v: string) => void
   onRemove: (v: string) => void
+  /** Opens a bigger form instead of the one-line box. */
+  onAddClick?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -212,7 +217,8 @@ function PickOrAdd({
             className="pick-add-row"
             onClick={() => {
               setOpen(false)
-              setAdding(true)
+              if (onAddClick) onAddClick()
+              else setAdding(true)
             }}
           >
             <Icon name="plus" size={14} /> {addLabel}
@@ -232,6 +238,8 @@ export function ModePage({
 }) {
   const [importMsg, setImportMsg] = useState<{ field: string; text: string; error?: boolean; undo?: string } | null>(null)
   const [generating, setGenerating] = useState<string | null>(null)
+  // The "Your details" form: '' adds a new person, a name edits that person.
+  const [person, setPerson] = useState<string | null>(null)
   const onlyLocal =
     settings.backups.local && !settings.backups.groq && !settings.backups.cloudflare && !settings.backups.gemini
   const { name, role } = settings.profile
@@ -270,11 +278,31 @@ export function ModePage({
   }, [importMsg])
 
   // Deleting the name or role in use clears it, so nothing deleted stays on screen.
-  const removeName = (item: string): void =>
+  const removeName = (item: string): void => {
+    const details = { ...settings.saved.details }
+    delete details[item]
     update({
       profile: { ...settings.profile, name: name === item ? '' : name },
-      saved: { ...settings.saved, names: settings.saved.names.filter((n) => n !== item) }
+      saved: { ...settings.saved, names: settings.saved.names.filter((n) => n !== item), details }
     })
+  }
+
+  // Adding a person picks them; renaming moves their details to the new name.
+  const savePerson = (next: string, info: Partial<PersonDetails>): void => {
+    const old = person ?? ''
+    const details = { ...settings.saved.details }
+    if (old && old !== next) delete details[old]
+    if (Object.keys(info).length) details[next] = info
+    else delete details[next]
+    const list = settings.saved.names.map((n) => (n === old ? next : n))
+    update({
+      profile: { ...settings.profile, name: !old || name === old ? next : name },
+      saved: { ...settings.saved, names: keep(list, ...(name && name !== old ? [name] : []), next), details }
+    })
+    setPerson(null)
+  }
+  const myDetails = name ? settings.saved.details[name] : undefined
+  const detailsFilled = filledCount(myDetails)
   const removeRole = (item: string): void =>
     update({
       profile: { ...settings.profile, role: role === item ? '' : role },
@@ -352,7 +380,14 @@ export function ModePage({
                 onPick={(next) => setName(next)}
                 onAdd={(next) => setName(next)}
                 onRemove={removeName}
+                onAddClick={() => setPerson('')}
               />
+              {name && (
+                <button type="button" className={`person-edit${detailsFilled ? '' : ' empty'}`} onClick={() => setPerson(name)}>
+                  <Icon name={detailsFilled ? 'user' : 'plus'} size={13} />
+                  {detailsFilled ? `Your details · ${detailsFilled} of ${PERSON_FIELDS.length} filled` : 'Add interview details (job, experience, education…)'}
+                </button>
+              )}
             </div>
             <div className="form-field">
               <span>Your role</span>
@@ -372,6 +407,15 @@ export function ModePage({
             </div>
           </div>
         </Group>
+        {person !== null && (
+          <PersonForm
+            initialName={person}
+            initial={person ? settings.saved.details[person] ?? {} : {}}
+            takenNames={names.filter((n) => n !== person)}
+            onSave={savePerson}
+            onClose={() => setPerson(null)}
+          />
+        )}
       </Section>
 
       <Section

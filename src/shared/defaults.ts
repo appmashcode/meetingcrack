@@ -1,4 +1,56 @@
-import type { ListenerId, ProviderId, Settings } from './types'
+import type { ListenerId, PersonDetails, ProviderId, Settings } from './types'
+
+/**
+ * The "Your details" form: what interviewers often ask. Shared so the AI gets the same labels.
+ * `long` fields are a few lines; `options` makes a choice list.
+ */
+export const PERSON_FIELDS: {
+  key: keyof PersonDetails
+  label: string
+  placeholder: string
+  section: 'Work' | 'Background' | 'Availability' | 'Links' | 'Ready answers'
+  long?: boolean
+  options?: string[]
+}[] = [
+  { key: 'title', section: 'Work', label: 'Current job title', placeholder: 'Example: Senior React Developer' },
+  { key: 'company', section: 'Work', label: 'Current company', placeholder: 'Example: Systems Ltd (or Freelancer)' },
+  { key: 'experience', section: 'Work', label: 'Total experience', placeholder: 'Example: 4 years' },
+  { key: 'location', section: 'Work', label: 'City and country', placeholder: 'Example: Karachi, Pakistan' },
+  { key: 'education', section: 'Background', label: 'Education', placeholder: 'Example: BS Computer Science, FAST, 2020' },
+  { key: 'languages', section: 'Background', label: 'Languages you speak', placeholder: 'Example: English, Urdu' },
+  { key: 'certifications', section: 'Background', label: 'Certifications', placeholder: 'Example: AWS Cloud Practitioner' },
+  { key: 'noticePeriod', section: 'Availability', label: 'Notice period / can start', placeholder: 'Example: 1 month, or right away' },
+  {
+    key: 'workPreference',
+    section: 'Availability',
+    label: 'Work preference',
+    placeholder: 'Choose',
+    options: ['Remote', 'Hybrid', 'On-site', 'Any']
+  },
+  { key: 'linkedin', section: 'Links', label: 'LinkedIn', placeholder: 'linkedin.com/in/…' },
+  { key: 'portfolio', section: 'Links', label: 'GitHub or portfolio', placeholder: 'github.com/… or your website' },
+  {
+    key: 'about',
+    section: 'Ready answers',
+    label: 'Tell me about yourself',
+    placeholder: 'A few lines about you, your work and what you are good at.',
+    long: true
+  },
+  {
+    key: 'strengths',
+    section: 'Ready answers',
+    label: 'Your strengths',
+    placeholder: 'Example: Fast learner, clean code, good with clients.',
+    long: true
+  },
+  {
+    key: 'whyChange',
+    section: 'Ready answers',
+    label: 'Why you are looking for a change',
+    placeholder: 'Example: I want to work on bigger products and grow as a lead.',
+    long: true
+  }
+]
 
 /** Lowest meeting-window opacity: below this the text cannot be read at all. */
 export const MIN_OPACITY = 0.3
@@ -70,7 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayOpacity: 1,
   hideFromScreenShare: true,
   profile: { name: '', role: '' },
-  saved: { names: [], roles: [] },
+  saved: { names: [], roles: [], details: {} },
   contexts: {
     interview: { skills: '', custom: '', project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
@@ -81,6 +133,18 @@ export const DEFAULT_SETTINGS: Settings = {
 /** A list of non-empty, unique strings. */
 function strings(v: unknown): string[] {
   return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()))] : []
+}
+
+/** Saved person details, keeping only text fields. */
+function people(saved: unknown): Record<string, Partial<PersonDetails>> {
+  const out: Record<string, Partial<PersonDetails>> = {}
+  if (!saved || typeof saved !== 'object') return out
+  for (const [name, d] of Object.entries(saved as Record<string, unknown>)) {
+    if (!d || typeof d !== 'object') continue
+    const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'string' && v.trim()))
+    if (Object.keys(clean).length) out[name] = clean as Partial<PersonDetails>
+  }
+  return out
 }
 
 /** A saved order, cleaned: unknown or repeated entries dropped, missing ones added at the end. */
@@ -105,7 +169,8 @@ export function mergeSettings(saved: unknown): Settings {
     profile: { ...d.profile, ...(s.profile ?? {}) },
     saved: {
       names: strings(s.saved?.names),
-      roles: strings(s.saved?.roles)
+      roles: strings(s.saved?.roles),
+      details: people(s.saved?.details)
     },
     backups: { ...d.backups, ...(s.backups ?? {}) },
     overlayPosition: (['top-bar', 'top-center', 'right'] as const).includes(s.overlayPosition as never)

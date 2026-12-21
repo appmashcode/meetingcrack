@@ -5,6 +5,7 @@ import type {
   MeetingMode,
   Settings
 } from '@shared/types'
+import { PERSON_FIELDS } from '@shared/defaults'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -75,7 +76,14 @@ export function contextBlock(s: Settings): string {
     if (value.trim()) parts.push(`### ${label}\n${clip(value, max)}`)
   }
   const { name, role } = s.profile
-  if (name || role) parts.push(`### About the user\n${[name, role].filter(Boolean).join(', ')}`)
+  if (name || role) {
+    // The user's own details from the "Your details" form, so answers about them are true.
+    const details = (name && s.saved.details[name]) || {}
+    const facts = PERSON_FIELDS.filter((f) => details[f.key]?.trim()).map(
+      (f) => `- ${f.label}: ${clip(details[f.key]!, 600)}`
+    )
+    parts.push(`### About the user\n${[name, role].filter(Boolean).join(', ')}${facts.length ? '\n' + facts.join('\n') : ''}`)
+  }
 
   if (s.mode === 'interview') {
     const c = s.contexts.interview

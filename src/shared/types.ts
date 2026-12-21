@@ -41,9 +41,29 @@ export interface Profile {
 }
 
 /** Names and roles the user added, offered again in the dropdowns. */
+/** What an interviewer may ask about the user. Every field is optional. */
+export interface PersonDetails {
+  title: string
+  company: string
+  experience: string
+  location: string
+  education: string
+  languages: string
+  certifications: string
+  noticePeriod: string
+  workPreference: string
+  linkedin: string
+  portfolio: string
+  about: string
+  strengths: string
+  whyChange: string
+}
+
 export interface SavedPeople {
   names: string[]
   roles: string[]
+  /** Details for each saved name, filled in the "Your details" form. */
+  details: Record<string, Partial<PersonDetails>>
 }
 
 export interface Settings {

@@ -2843,3 +2843,108 @@ select:disabled {
 .toast-action:hover {
   filter: brightness(1.08);
 }
+
+/* "Your details" form (name + interview details) */
+.person-edit {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 3px 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.person-edit:hover {
+  text-decoration: underline;
+}
+.person-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.person-form {
+  max-width: 760px;
+  max-height: min(92vh, 900px);
+  overflow: hidden;
+}
+.person-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.person-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.person-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.person-section legend {
+  padding: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+.person-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.person-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.person-field.wide {
+  grid-column: 1 / -1;
+}
+.person-field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.person-field > span em {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--accent);
+}
+.person-field textarea {
+  resize: vertical;
+}
+.person-err {
+  color: var(--danger, #c42b1c);
+  font-size: 12px;
+}
+.person-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+.person-foot .muted {
+  font-size: 12.5px;
+}
+@media (max-width: 640px) {
+  .person-grid {
+    grid-template-columns: 1fr;
+  }
+}
