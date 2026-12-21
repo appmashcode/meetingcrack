@@ -14,7 +14,7 @@ const MODE_LABEL: Record<MeetingMode, string> = {
 
 const MODE_RULES: Record<MeetingMode, string> = {
   interview:
-    'This is a job interview. Show experience from the CV that matches the job description. For behavioural questions use a short situation, action, result flow, but keep it conversational. Do not end by asking the interviewer a question unless they asked whether you have questions.',
+    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions use a short situation, action, result flow, but keep it conversational. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
@@ -79,9 +79,9 @@ export function contextBlock(s: Settings): string {
 
   if (s.mode === 'interview') {
     const c = s.contexts.interview
-    add('CV / Resume', c.cv, MAX_CV)
-    add('Job description', c.jobDescription)
-    add('Company / project', c.company)
+    add('Skills and portfolio', c.skills, MAX_CV)
+    add('Job / project details', c.project)
+    add('Salary, rate and availability', c.rates)
     add('Custom instructions', c.custom)
   } else if (s.mode === 'standup') {
     const c = s.contexts.standup

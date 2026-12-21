@@ -19,10 +19,10 @@ interface FieldDef {
 
 const FIELDS: Record<MeetingMode, FieldDef[]> = {
   interview: [
-    { key: 'cv', label: 'CV / Resume', placeholder: 'Paste your CV here or upload a file (PDF, DOCX, TXT).', rows: 7, importable: true },
-    { key: 'jobDescription', label: 'Job Description', placeholder: 'Paste the job post details.', rows: 5, importable: true },
-    { key: 'company', label: 'Company / Project Context', placeholder: 'What the company does, product, team…', rows: 3 },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: My notice period is 1 month. Expected salary is [X]. I want remote work.', rows: 3 }
+    { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. I want remote work. Do not mention my current company.', rows: 4 },
+    { key: 'project', label: 'Project Details', placeholder: 'Paste the job post, the company and the project you would work on.', rows: 5, importable: true },
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: Expected salary [X]. Notice period 1 month. Can start in 2 weeks.', rows: 4 }
   ],
   standup: [
     { key: 'dailyUpdate', label: 'Daily Update', placeholder: 'Yesterday: finished the login API.\nToday: integrating the frontend.\nBlockers: none.', rows: 5 },
@@ -92,28 +92,37 @@ function PickOrAdd({
         buttonRef.current?.focus()
       }
     }
-    const away = (): void => setOpen(false)
+    // Scrolling the list itself keeps it open; scrolling the page moves the list with its button.
+    const follow = (e: Event): void => {
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return
+      const r = buttonRef.current?.getBoundingClientRect()
+      if (!r || r.bottom < 0 || r.top > window.innerHeight) setOpen(false)
+      else place()
+    }
     window.addEventListener('mousedown', close)
     window.addEventListener('keydown', key)
-    window.addEventListener('resize', away)
-    document.addEventListener('scroll', away, true)
+    window.addEventListener('resize', place)
+    document.addEventListener('scroll', follow, true)
     return () => {
       window.removeEventListener('mousedown', close)
       window.removeEventListener('keydown', key)
-      window.removeEventListener('resize', away)
-      document.removeEventListener('scroll', away, true)
+      window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', follow, true)
     }
   }, [open])
 
-  const toggle = (): void => {
+  function place(): void {
     const r = buttonRef.current?.getBoundingClientRect()
-    if (r) {
-      const below = window.innerHeight - r.bottom - 12
-      const above = r.top - 12
-      const up = below < 220 && above > below
-      const maxHeight = Math.min(340, up ? above : below)
-      setAt({ top: up ? r.top - 4 - maxHeight : r.bottom + 4, left: r.left, width: r.width, maxHeight })
-    }
+    if (!r) return
+    const below = window.innerHeight - r.bottom - 12
+    const above = r.top - 12
+    const up = below < 220 && above > below
+    const maxHeight = Math.max(120, Math.min(340, up ? above : below))
+    setAt({ top: up ? r.top - 4 - maxHeight : r.bottom + 4, left: r.left, width: r.width, maxHeight })
+  }
+
+  const toggle = (): void => {
+    if (!open) place()
     setOpen(!open)
   }
 

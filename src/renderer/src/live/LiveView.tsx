@@ -153,8 +153,8 @@ export function LiveView({
   session: Session
   settings: Settings
   accounts: PublicAccount[]
-  /** Who writes answers right now: shown when it is a backup instead of Groq. */
-  answering: ProviderId
+  /** Who wrote the latest answer (null before the first): shown only when it is a backup. */
+  answering: ProviderId | null
   /** The engine the user put first among those switched on. */
   main?: ProviderId
   onSettings: (patch: Partial<Settings>) => void
@@ -190,7 +190,7 @@ export function LiveView({
           </span>
         )}
         <span className="spacer" />
-        {main && answering !== main && (
+        {main && answering && answering !== main && (
           <span
             className="backup-chip"
             title={`${ENGINE_NAMES[main]} is busy: answers come from ${ENGINE_NAMES[answering]} until it is back`}

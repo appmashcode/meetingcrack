@@ -14,7 +14,7 @@ const EMPTY_STATE: PublicState = {
   providers: [],
   localStt: { state: 'missing', message: '', gpu: false, model: '' },
   localLlm: { state: 'missing', message: '', gpu: false, model: '' },
-  ai: { answers: 'groq', listening: 'local', busyUntil: {} }
+  ai: { answers: null, listening: 'local', busyUntil: {} }
 }
 
 export default function App() {

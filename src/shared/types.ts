@@ -7,11 +7,12 @@ export type Speaker = 'them' | 'you'
 /** Where the meeting window sits: a wide bar along the top, small under the camera, or a side panel. */
 export type OverlayPosition = 'top-bar' | 'top-center' | 'right'
 
+/** Interview uses the same fields as a client call: what you can do, what you want, the job, and your terms. */
 export interface InterviewContext {
-  cv: string
-  jobDescription: string
-  company: string
+  skills: string
   custom: string
+  project: string
+  rates: string
 }
 
 export interface StandupContext {
@@ -133,8 +134,8 @@ export interface BackupSwitches {
 
 /** What is doing the work right now. */
 export interface AiStatus {
-  /** Who wrote the latest translation or answer. */
-  answers: ProviderId
+  /** Who wrote the latest translation or answer; null until the first one arrives. */
+  answers: ProviderId | null
   /** Who heard the latest line: local Whisper or Groq. */
   listening: ListenerId
   /** Providers resting after a limit or error, until this time (epoch ms). */

@@ -2738,6 +2738,7 @@ select:disabled {
   position: fixed;
   z-index: 60;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   background: #fff;
   border: 1px solid var(--border-strong);

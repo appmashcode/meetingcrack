@@ -2,7 +2,7 @@
 // Kept apart from ai.ts so the settings screen can show it without import cycles.
 import type { AiStatus, ProviderId } from '@shared/types'
 
-const state: AiStatus = { answers: 'groq', listening: 'local', busyUntil: {} }
+const state: AiStatus = { answers: null, listening: 'local', busyUntil: {} }
 let listener: (message: string) => void = () => undefined
 
 /** Called on every change; message is non-empty when the user should be told. */
@@ -42,16 +42,12 @@ const NAMES: Record<ProviderId, string> = {
 }
 
 /** `isMain`: p is the engine the user put first, so this is a return to normal. */
-let answeredOnce = false
-
 export function markAnswered(p: ProviderId, isMain: boolean): void {
-  const first = !answeredOnce
-  answeredOnce = true
-  if (state.answers === p) return
   const before = state.answers
+  if (before === p) return
   state.answers = p
-  // The very first answer just shows who is working; there is nothing to switch back from.
-  if (first && isMain) return listener('')
+  // The very first answer just shows who is working; there is nothing to switch from.
+  if (!before) return listener('')
   const name = (id: ProviderId): string => NAMES[id].replace(/ \(slower\)$/, '')
   listener(isMain ? `Back on ${name(p)}.` : `${name(before)} is busy: using ${NAMES[p]} for now.`)
 }

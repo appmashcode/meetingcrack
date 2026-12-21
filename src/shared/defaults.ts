@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: Settings = {
   profile: { name: '', role: '' },
   saved: { names: [], roles: [] },
   contexts: {
-    interview: { cv: '', jobDescription: '', company: '', custom: '' },
+    interview: { skills: '', custom: '', project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
     client: { project: '', skills: '', rates: '', custom: '' }
   }
@@ -114,6 +114,7 @@ export function mergeSettings(saved: unknown): Settings {
     listenOrder: order(s.listenOrder, LISTENERS),
     answerOrder: order(s.answerOrder, ANSWER_ENGINES),
     contexts: {
+      // Old interview fields (CV, job description) stay in the file untouched but are no longer shown or sent.
       interview: { ...d.contexts.interview, ...(s.contexts?.interview ?? {}) },
       standup: { ...d.contexts.standup, ...(s.contexts?.standup ?? {}) },
       client: { ...d.contexts.client, ...(s.contexts?.client ?? {}) }

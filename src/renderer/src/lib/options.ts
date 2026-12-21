@@ -20,21 +20,22 @@ export const LENGTH_HINTS: Record<AnswerLength, string> = {
   long: 'A full answer with details and examples.'
 }
 
+// Shown in this order on the Meeting page.
 export const MODE_INFO: Record<MeetingMode, { label: string; icon: string; description: string }> = {
+  client: {
+    label: 'Client Call',
+    icon: 'briefcase',
+    description: 'Freelance client calls: project, skills, rates and deadlines.'
+  },
   interview: {
     label: 'Interview Mode',
     icon: 'user',
-    description: 'Job interview: answers based on your CV, the job description and the company.'
+    description: 'Job interview: answers based on your skills, the job details and your salary and availability.'
   },
   standup: {
     label: 'Standup / Meeting',
     icon: 'users',
     description: 'Daily standup or team meeting: what you did, what is next, blockers.'
-  },
-  client: {
-    label: 'Client Call',
-    icon: 'briefcase',
-    description: 'Freelance client calls: project, skills, rates and deadlines.'
   }
 }
 
