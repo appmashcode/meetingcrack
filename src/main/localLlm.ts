@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { copyFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type { LocalEngineStatus } from '@shared/types'
-import { download, findFile, freePort, hasNvidiaGpu, mb, toolsDir, unzip, waitForHttp } from './localTools'
+import { download, findFile, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
 import { whisperBinDir } from './whisper'
 
 const BUILD = 'b13548'
@@ -84,10 +84,13 @@ async function start(): Promise<void> {
     '--jinja',
     // No hidden "thinking" before the answer: it would only add seconds.
     '--reasoning-budget', '0',
-    '-ngl', gpu ? '99' : '0'
+    '-ngl', gpu ? '99' : '0',
+    // The model goes straight to the graphics card instead of also keeping a ~3 GB copy in RAM.
+    ...(gpu ? ['--load-mode', 'none', '-t', '2'] : [])
   ]
   const child = spawn(exe, args, { cwd: join(exe, '..'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
   proc = child
+  runGently(child.pid)
   let stderr = ''
   child.stderr?.on('data', (d: Buffer) => {
     stderr = (stderr + d.toString()).slice(-3000)

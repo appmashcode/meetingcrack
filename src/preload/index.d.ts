@@ -54,6 +54,10 @@ export interface Api {
   summary(req: SummaryRequest): Promise<ApiResult<SummaryResult>>
 
   copy(text: string): Promise<void>
+  /** Writes meeting notes to Downloads\Meetings; pass the earlier path to update the same file. */
+  saveNotes(req: { name: string; text: string; path?: string }): Promise<ApiResult<{ path: string }>>
+  /** Opens a saved notes file, or the Meetings folder when no path is given. */
+  openNotes(path?: string): Promise<void>
   setLive(live: boolean): Promise<void>
   minimize(): Promise<void>
   toggleMaximize(): Promise<void>

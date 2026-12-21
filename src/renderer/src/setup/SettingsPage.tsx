@@ -226,6 +226,21 @@ export function SettingsPage({
             </Group>
           </Section>
 
+          <Section title="After the meeting">
+            <Group>
+              <SettingRow
+                icon="doc"
+                title="Save meeting notes"
+                desc="When you press Stop, a file with a summary, the questions and everything that was said is saved in Downloads › Meetings."
+              >
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void window.api.openNotes()}>
+                  Open folder
+                </button>
+                <Switch on={s.saveNotes} onChange={(v) => update({ saveNotes: v })} label="Save meeting notes" />
+              </SettingRow>
+            </Group>
+          </Section>
+
           <Section title="Windows">
             <Group>
               <SettingRow icon="refresh" title="Start with Windows" desc="Opens quietly by the clock when you sign in.">

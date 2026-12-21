@@ -2,6 +2,7 @@
 // where they live on disk, downloading, unpacking and finding a free port.
 import { app, net } from 'electron'
 import { spawnSync } from 'child_process'
+import { constants, setPriority } from 'os'
 import { createWriteStream, existsSync, readdirSync, renameSync, rmSync, statSync } from 'fs'
 import { createServer } from 'node:net'
 import { join } from 'path'
@@ -105,3 +106,16 @@ export async function waitForHttp(url: string, alive: () => boolean, maxMs = 90_
 }
 
 export const mb = (bytes: number): string => (bytes / 1e6).toFixed(0)
+
+/**
+ * Runs a local engine below normal priority, so the user's other apps (browser, editor, the
+ * meeting itself) stay smooth. The heavy work is on the graphics card, so answers barely slow down.
+ */
+export function runGently(pid: number | undefined): void {
+  if (!pid) return
+  try {
+    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // Not allowed on this system: it just runs at normal priority.
+  }
+}

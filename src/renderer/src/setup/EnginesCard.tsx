@@ -215,7 +215,9 @@ export function EngineSections({
           : configured(id) && !ai.busyUntil[id]
   const answering = s.answerOrder.find(engineReady) ?? null
   const listenerReady = (id: ListenerId): boolean =>
-    id === 'local' ? s.localStt && localStt.state === 'ready' : s.groqStt && groqFree
+    id === 'local'
+      ? s.localStt && localStt.state !== 'missing' && localStt.state !== 'error' && localStt.state !== 'installing'
+      : s.groqStt && groqFree
   const listening = s.listenOrder.find(listenerReady) ?? null
 
   const listenDrag = useReorder(s.listenOrder, (next) => update({ listenOrder: next }), (id) =>
@@ -312,7 +314,7 @@ export function EngineSections({
                 name="Your graphics card"
                 role={listenRoles.get(id)}
                 desc="Local Whisper · free, no limit"
-                pill={enginePill(localStt, s.localStt, listening === 'local', 'Starting soon')}
+                pill={enginePill(localStt, s.localStt, listening === 'local', 'Loads when needed')}
                 action={installButton(localStt, s.localStt, localStt.gpu ? '1.3 GB' : '200 MB', () => void window.api.installLocalStt())}
                 toggle={<Switch on={s.localStt} onChange={(v) => update({ localStt: v })} label="Local Whisper" />}
               />

@@ -43,7 +43,7 @@ import {
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
 import { getLocalLlmStatus, localLlmBase, localLlmReady } from './localLlm'
 import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
-import { localSttReady, transcribeLocal } from './whisper'
+import { localSttReady, startLocalStt, transcribeLocal } from './whisper'
 
 // ---------- providers: Groq first, then free backups when Groq is busy ----------
 
@@ -238,6 +238,8 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     // Try the listeners in the order the user chose; the next one takes over if one fails.
     for (const id of s.listenOrder) {
       try {
+        // Whisper is loaded only while it can be needed: wait for it if it is still loading.
+        if (id === 'local' && s.localStt && !localSttReady()) await startLocalStt()
         if (id === 'local' && s.localStt && localSttReady()) out = await transcribeLocal(req.audio, code, prompt)
         else if (id === 'groq' && s.groqStt && getApiKey()) out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
         else continue
@@ -355,6 +357,8 @@ export function answerExtras(req: ExtrasRequest): Promise<ApiResult<ExtrasResult
 
 /** Opens the HTTPS connection to Groq early so the first real request skips the handshake. */
 export function warmup(): void {
+  const s = getSettings()
+  if (!s.backups.groq && !s.groqStt) return
   const key = getApiKey()
   if (key) testKey(key).catch(() => undefined)
 }

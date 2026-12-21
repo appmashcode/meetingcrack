@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type { LocalEngineStatus } from '@shared/types'
 import type { TranscriptionOut } from './groq'
-import { download, findFile, freePort, hasNvidiaGpu, mb, toolsDir, unzip, waitForHttp } from './localTools'
+import { download, findFile, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
 
 const RELEASE = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907'
 const MODELS = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
@@ -35,6 +35,11 @@ export function getLocalSttStatus(): LocalEngineStatus {
 
 export function onLocalSttStatus(fn: (s: LocalEngineStatus) => void): void {
   listener = fn
+  // Installed but not loaded yet (it loads when the window opens): say so instead of "missing".
+  if (status.state === 'missing' && findFile(binDir(), 'whisper-server.exe') && installedModel()) {
+    const model = installedModel()!.split(/[\\/]/).pop()!.replace(/^ggml-|\.bin$/g, '')
+    status = { state: 'stopped', message: '', gpu: !!findFile(binDir(), 'ggml-cuda.dll') && hasNvidiaGpu(), model }
+  }
 }
 
 function setStatus(patch: Partial<LocalEngineStatus>): void {
@@ -56,6 +61,7 @@ let starting: Promise<void> | null = null
 
 /** Starts whisper-server when it is installed. Safe to call more than once. */
 export function startLocalStt(): Promise<void> {
+  if (starting) return starting
   if (proc || installing) return Promise.resolve()
   starting ??= start().finally(() => {
     starting = null
@@ -78,7 +84,8 @@ async function start(): Promise<void> {
     '-m', model,
     '--host', '127.0.0.1',
     '--port', String(port),
-    '-t', '4',
+    // On the graphics card the CPU only feeds it: 2 threads leave the rest of the PC free.
+    '-t', gpu ? '2' : '4',
     // Greedy decoding without temperature fallback: one pass, predictable speed.
     '-bo', '1',
     '-nf',
@@ -90,6 +97,7 @@ async function start(): Promise<void> {
   if (!gpu) args.push('-ng')
   const child = spawn(exe, args, { cwd: join(exe, '..'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
   proc = child
+  runGently(child.pid)
   let stderr = ''
   child.stderr?.on('data', (d: Buffer) => {
     stderr = (stderr + d.toString()).slice(-2000)
@@ -116,8 +124,10 @@ async function start(): Promise<void> {
 
 export function stopLocalStt(): void {
   const child = proc
+  if (!child) return
   proc = null
-  child?.kill()
+  child.kill()
+  if (!installing) setStatus({ state: installedModel() ? 'stopped' : 'missing', message: '' })
 }
 
 /** Downloads whisper.cpp and a model, unpacks them and starts the server. */

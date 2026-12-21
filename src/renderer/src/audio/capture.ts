@@ -43,9 +43,16 @@ function getWorkletUrl(): string {
 
 /** All audio the computer plays: the meeting app's voices, whichever app it is. */
 export async function getSystemAudioStream(): Promise<MediaStream> {
-  const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
-  // Video is only requested because the API needs it; keep the track but stop using it.
-  stream.getVideoTracks().forEach((t) => (t.enabled = false))
+  // Video is only requested because the API needs it. Ask for the smallest, slowest picture and
+  // stop it at once: a running screen capture would keep the CPU and graphics card busy all meeting.
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    audio: true,
+    video: { width: 1, height: 1, frameRate: 1 }
+  })
+  stream.getVideoTracks().forEach((t) => {
+    t.stop()
+    stream.removeTrack(t)
+  })
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop())
     throw new Error('No system audio found. Check your speakers or headphones.')

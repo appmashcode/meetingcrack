@@ -65,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   answerOrder: ['groq', 'cloudflare', 'gemini', 'local'],
   startWithWindows: true,
   closeToTray: true,
+  saveNotes: true,
   overlayPosition: 'top-bar',
   overlayOpacity: 1,
   hideFromScreenShare: true,

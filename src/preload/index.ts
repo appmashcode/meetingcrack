@@ -42,6 +42,8 @@ const api: Api = {
   summary: (req) => ipcRenderer.invoke('ai:summary', req),
 
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
+  saveNotes: (req) => ipcRenderer.invoke('notes:save', req),
+  openNotes: (path) => ipcRenderer.invoke('notes:open', path),
   setLive: (live) => ipcRenderer.invoke('window:live', live),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

@@ -12,6 +12,7 @@ import type {
   TranscriptLine
 } from '@shared/types'
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
+import { buildNotes, notesName } from '../lib/notes'
 import { randomFiller } from '../lib/phrases'
 
 export type SessionStatus = 'idle' | 'starting' | 'listening' | 'paused' | 'stopped'
@@ -46,6 +47,8 @@ export interface AsyncState<T> {
 export interface Toast {
   id: string
   message: string
+  /** An optional button on the toast, e.g. "Open" for the saved notes. */
+  action?: { label: string; run: () => void }
 }
 
 export interface Levels {
@@ -93,7 +96,9 @@ export function useSession(
   const [compose, setCompose] = useState<AsyncState<ComposeResult>>({ status: 'idle' })
   const [summary, setSummary] = useState<AsyncState<SummaryResult>>({ status: 'idle' })
   const [toasts, setToasts] = useState<Toast[]>([])
-  const [levels, setLevels] = useState<Levels>({ them: 0, you: 0, themSpeaking: false, youSpeaking: false })
+  const [notesPath, setNotesPath] = useState<string | null>(null)
+  const notesPathRef = useRef<string | null>(null)
+  const startedAtRef = useRef(Date.now())
 
   const statusRef = useRef<SessionStatus>('idle')
   const linesRef = useRef<LiveLine[]>([])
@@ -141,14 +146,14 @@ export function useSession(
     setActiveIndex(i)
   }, [])
 
-  const toast = useCallback((message: string) => {
+  const toast = useCallback((message: string, action?: Toast['action']) => {
     const now = Date.now()
     // Rate-limit errors can fire for every utterance; show each message once in a while.
     if (lastToast.current.message === message && now - lastToast.current.at < 8000) return
     lastToast.current = { message, at: now }
     const id = uid()
-    setToasts((prev) => [...prev.slice(-2), { id, message }])
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 7000)
+    setToasts((prev) => [...prev.slice(-2), { id, message, action }])
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), action ? 12000 : 7000)
   }, [])
 
   // Tell the user when a used-up Groq account was swapped for another.
@@ -453,7 +458,6 @@ export function useSession(
     capturesRef.current = {}
     await Promise.all(Object.values(caps).map((c) => c?.stop()))
     levelsRef.current = { them: 0, you: 0, themSpeaking: false, youSpeaking: false }
-    setLevels(levelsRef.current)
   }, [])
 
   /** Returns an error message, or null when listening started. */
@@ -465,6 +469,10 @@ export function useSession(
     void window.api.warmup()
 
     setStatus('starting')
+    // A new meeting: new notes file.
+    startedAtRef.current = Date.now()
+    notesPathRef.current = null
+    setNotesPath(null)
     setLines(() => [])
     setSuggestions(() => [])
     setActive(-1)
@@ -512,6 +520,7 @@ export function useSession(
   const stop = useCallback(async () => {
     await stopCaptures()
     setStatus(linesRef.current.length ? 'stopped' : 'idle')
+    if (settingsRef.current.saveNotes && linesRef.current.some((l) => l.text.trim())) void saveNotesRef.current()
   }, [setStatus, stopCaptures])
 
   const togglePause = useCallback(() => {
@@ -528,6 +537,8 @@ export function useSession(
     setCompose({ status: 'idle' })
     setSummary({ status: 'idle' })
     setStatus('idle')
+    notesPathRef.current = null
+    setNotesPath(null)
   }, [setActive, setLines, setStatus, setSuggestions])
 
   // ---------- composer and summary ----------
@@ -547,23 +558,57 @@ export function useSession(
     [history, meetingLanguage]
   )
 
-  const runSummary = useCallback(async () => {
+  const runSummary = useCallback(async (): Promise<SummaryResult | string> => {
     setSummary({ status: 'loading' })
     const all = linesRef.current
       .filter((l) => l.text)
       .map((l) => ({ speaker: l.speaker, text: l.text }))
     const res = await window.api.summary({ history: all, language: meetingLanguage() })
     setSummary(res.ok ? { status: 'done', data: res.data } : { status: 'error', error: res.error })
+    return res.ok ? res.data : res.error
   }, [meetingLanguage])
+
+  /**
+   * When a meeting ends: save everything said right away (so nothing is lost even if the AI is
+   * slow), then write the summary, show it, and add it to the same file.
+   */
+  const saveMeetingNotes = async (): Promise<void> => {
+    const endedAt = Date.now()
+    const write = async (extra: Parameters<typeof buildNotes>[0]['summary'] | string | undefined): Promise<string | null> => {
+      const text = buildNotes({
+        settings: settingsRef.current,
+        startedAt: startedAtRef.current,
+        endedAt,
+        lines: linesRef.current,
+        suggestions: suggestionsRef.current,
+        summary: typeof extra === 'object' ? extra : undefined,
+        summaryNote: typeof extra === 'string' ? `No summary: ${extra}` : undefined
+      })
+      const res = await window.api.saveNotes({
+        name: notesName(startedAtRef.current, settingsRef.current),
+        text,
+        path: notesPathRef.current ?? undefined
+      })
+      if (!res.ok) {
+        toast(res.error)
+        return null
+      }
+      notesPathRef.current = res.data.path
+      setNotesPath(res.data.path)
+      return res.data.path
+    }
+    const path = await write(undefined)
+    if (path) toast('Meeting notes saved in Downloads › Meetings', { label: 'Open', run: () => void window.api.openNotes(path) })
+    const summary = await runSummary()
+    await write(summary)
+  }
+  const saveNotesRef = useRef(saveMeetingNotes)
+  saveNotesRef.current = saveMeetingNotes
 
   const closeSummary = useCallback(() => setSummary({ status: 'idle' }), [])
 
-  // Level meters update a few times a second instead of on every audio frame.
-  useEffect(() => {
-    if (status !== 'listening' && status !== 'paused') return
-    const timer = setInterval(() => setLevels(levelsRef.current), 150)
-    return () => clearInterval(timer)
-  }, [status])
+  // The level meters read this themselves, so the voice level never redraws the whole transcript.
+  const readLevels = useCallback((): Levels => levelsRef.current, [])
 
   // Dev only: fills the live view with a sample conversation to check the layout.
   useEffect(() => {
@@ -604,7 +649,8 @@ export function useSession(
     compose,
     summary,
     toasts,
-    levels,
+    readLevels,
+    notesPath,
     meetingLanguage,
     start,
     stop,

@@ -77,6 +77,8 @@ export interface Settings {
   startWithWindows: boolean
   /** The close button hides the app to the tray instead of quitting. */
   closeToTray: boolean
+  /** When a meeting ends, save everything said (and a summary) to Downloads\Meetings. */
+  saveNotes: boolean
   overlayPosition: OverlayPosition
   overlayOpacity: number
   hideFromScreenShare: boolean

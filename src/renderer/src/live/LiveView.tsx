@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MIN_OPACITY } from '@shared/defaults'
 import type { ProviderId, PublicAccount, Settings } from '@shared/types'
-import type { Session } from '../hooks/useSession'
+import type { Levels, Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { TitleBar } from '../components/TitleBar'
 import { formatDuration, tightestLimit, useNow } from '../lib/limits'
@@ -31,6 +31,35 @@ function useWide(): boolean {
     return () => mq.removeEventListener('change', onChange)
   }, [])
   return wide
+}
+
+/**
+ * Both level meters. They check the voice level a few times a second and redraw only when it
+ * visibly changes, so a quiet meeting costs nothing and the transcript is never redrawn for them.
+ */
+function Waves({ read, mic }: { read: () => Levels; mic: boolean }) {
+  const [shown, setShown] = useState<Levels>(read)
+  useEffect(() => {
+    const step = (v: number): number => Math.round(Math.min(1, v * 2.2) * 10) / 10
+    const timer = setInterval(() => {
+      const l = read()
+      setShown((prev) =>
+        step(prev.them) === step(l.them) &&
+        step(prev.you) === step(l.you) &&
+        prev.themSpeaking === l.themSpeaking &&
+        prev.youSpeaking === l.youSpeaking
+          ? prev
+          : l
+      )
+    }, 150)
+    return () => clearInterval(timer)
+  }, [read])
+  return (
+    <span className="waves">
+      <Wave label="Them" level={shown.them} speaking={shown.themSpeaking} />
+      {mic && <Wave label="You" level={shown.you} speaking={shown.youSpeaking} />}
+    </span>
+  )
 }
 
 /** Five little bars that rise with the voice level. */
@@ -166,7 +195,7 @@ export function LiveView({
   const wide = useWide()
   const [dockOpen, setDockOpen] = useState(wide)
   useEffect(() => setDockOpen(wide), [wide])
-  const { status, levels } = session
+  const { status } = session
   const active = status === 'listening' || status === 'paused'
   const activeLineId = session.suggestions[session.activeIndex]?.lineId
   const lastLine = [...session.lines].reverse().find((l) => l.text)
@@ -184,10 +213,7 @@ export function LiveView({
         <span className={`status-dot ${status}`} />
         <span className="status-text">{statusText}</span>
         {active && (
-          <span className="waves">
-            <Wave label="Them" level={levels.them} speaking={levels.themSpeaking} />
-            {settings.captureMic && <Wave label="You" level={levels.you} speaking={levels.youSpeaking} />}
-          </span>
+          <Waves read={session.readLevels} mic={settings.captureMic} />
         )}
         <span className="spacer" />
         {main && answering && answering !== main && (
@@ -287,11 +313,27 @@ export function LiveView({
 
       {session.toasts.length > 0 && (
         <div className="toasts">
-          {session.toasts.map((t) => (
-            <button type="button" key={t.id} className="toast" onClick={() => session.dismissToast(t.id)}>
-              {t.message}
-            </button>
-          ))}
+          {session.toasts.map((t) =>
+            t.action ? (
+              <div key={t.id} className="toast with-action" role="status">
+                {t.message}
+                <button
+                  type="button"
+                  className="toast-action"
+                  onClick={() => {
+                    t.action!.run()
+                    session.dismissToast(t.id)
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              </div>
+            ) : (
+              <button type="button" key={t.id} className="toast" onClick={() => session.dismissToast(t.id)}>
+                {t.message}
+              </button>
+            )
+          )}
         </div>
       )}
 
@@ -300,6 +342,7 @@ export function LiveView({
         onClose={session.closeSummary}
         onRetry={() => void session.runSummary()}
         onCopy={copy}
+        onOpenNotes={session.notesPath ? () => void window.api.openNotes(session.notesPath!) : undefined}
       />
     </div>
   )

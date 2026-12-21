@@ -14,12 +14,15 @@ export function SummaryModal({
   summary,
   onClose,
   onRetry,
-  onCopy
+  onCopy,
+  onOpenNotes
 }: {
   summary: AsyncState<SummaryResult>
   onClose: () => void
   onRetry: () => void
   onCopy: (text: string) => void
+  /** Set when the meeting notes were saved to a file. */
+  onOpenNotes?: () => void
 }) {
   if (summary.status === 'idle') return null
   const s = summary.data
@@ -32,6 +35,11 @@ export function SummaryModal({
             <Icon name="doc" size={18} /> Meeting Summary
           </h3>
           <span className="spacer" />
+          {onOpenNotes && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenNotes} title="Saved in Downloads › Meetings">
+              <Icon name="doc" size={14} /> Open notes file
+            </button>
+          )}
           {s && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCopy(asText(s))}>
               <Icon name="copy" size={14} /> Copy

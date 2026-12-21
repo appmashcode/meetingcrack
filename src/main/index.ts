@@ -13,9 +13,9 @@ import {
   Tray,
   type Rectangle
 } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { release } from 'os'
-import { join } from 'path'
+import { dirname, join, resolve } from 'path'
 import { MIN_OPACITY } from '@shared/defaults'
 import type { AnswerRequest, BackupProviderId, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
@@ -236,6 +236,22 @@ async function withEngine<T>(job: () => Promise<T>): Promise<T> {
   }
 }
 
+let sttIdleTimer: ReturnType<typeof setTimeout> | null = null
+const STT_IDLE_MS = 2 * 60_000
+
+/**
+ * Local Whisper holds RAM and ~1.5 GB of the graphics card. It loads when the window is open
+ * (so Start listening is instant) or during a meeting, and is let go 2 minutes after the app
+ * goes back to the tray, so a PC that starts the app with Windows is not slowed all day.
+ */
+function syncLocalStt(): void {
+  if (sttIdleTimer) clearTimeout(sttIdleTimer)
+  sttIdleTimer = null
+  if (!getSettings().localStt) return stopLocalStt()
+  if (isLive || win?.isVisible()) void startLocalStt()
+  else sttIdleTimer = setTimeout(stopLocalStt, STT_IDLE_MS)
+}
+
 /** The local AI holds ~3 GB of the graphics card: keep it loaded only while it can be needed. */
 function syncLocalLlm(): void {
   if (isLive && getSettings().backups.local) void startLocalLlm()
@@ -268,6 +284,7 @@ function setLive(live: boolean): void {
   }
   applyWindowSettings(s)
   syncLocalLlm()
+  syncLocalStt()
 }
 
 function createWindow(show = !startHidden): void {
@@ -322,6 +339,9 @@ function createWindow(show = !startHidden): void {
   win.on('resize', rememberSoon)
   win.on('maximize', sendMaximized)
   win.on('unmaximize', sendMaximized)
+  // Opening the window loads local Whisper; going back to the tray lets it go after a while.
+  win.on('show', syncLocalStt)
+  win.on('hide', syncLocalStt)
   win.on('closed', () => {
     win = null
   })
@@ -351,7 +371,8 @@ function setupMediaPermissions(): void {
   ses.setDisplayMediaRequestHandler(
     (_request, callback) => {
       desktopCapturer
-        .getSources({ types: ['screen'] })
+        // No thumbnails: only the screen's id is needed to reach its sound.
+        .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
         .then((sources) => {
           if (!sources[0]) return callback({})
           callback({ video: sources[0], audio: 'loopback' })
@@ -371,6 +392,31 @@ const HOTKEYS: Record<string, HotkeyAction | 'toggle-window'> = {
   'CommandOrControl+Shift+S': 'simplify',
   'CommandOrControl+Shift+L': 'toggle-listening',
   'CommandOrControl+Shift+H': 'toggle-window'
+}
+
+// ---------- meeting notes ----------
+
+const notesDir = (): string => join(app.getPath('downloads'), 'Meetings')
+const isInNotes = (path: string): boolean => dirname(resolve(path)) === resolve(notesDir())
+
+/** Saves the notes as a text file; the same file is updated when the summary arrives. */
+function saveNotes(req: { name?: string; text?: string; path?: string }): { ok: true; data: { path: string } } | { ok: false; error: string } {
+  try {
+    const dir = notesDir()
+    mkdirSync(dir, { recursive: true })
+    let path = req.path && isInNotes(req.path) ? resolve(req.path) : ''
+    if (!path) {
+      // Characters Windows does not allow in a file name are dropped.
+      const base = String(req.name ?? 'Meeting').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Meeting'
+      path = join(dir, `${base}.txt`)
+      for (let n = 2; existsSync(path); n++) path = join(dir, `${base} (${n}).txt`)
+    }
+    // A BOM so Notepad and Word read Urdu and other languages correctly.
+    writeFileSync(path, '\ufeff' + String(req.text ?? '').replace(/\r?\n/g, '\r\n'), 'utf8')
+    return { ok: true, data: { path } }
+  } catch (err) {
+    return { ok: false, error: `Could not save the meeting notes: ${err instanceof Error ? err.message : String(err)}` }
+  }
 }
 
 /** Hotkeys are global, so they are only held during a live session to avoid stealing them from other apps. */
@@ -399,8 +445,7 @@ function registerIpc(): void {
     if (isLive && saved.overlayPosition !== beforePos) placeOverlay()
     applyWindowSettings(saved)
     if (saved.startWithWindows !== before) applyStartup()
-    if (saved.localStt) void startLocalStt()
-    else stopLocalStt()
+    syncLocalStt()
     syncLocalLlm()
     return getPublicState()
   })
@@ -479,6 +524,15 @@ function registerIpc(): void {
   ipcMain.handle('ai:summary', (_e, req) => ai.summarize(req))
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
+  ipcMain.handle('notes:save', (_e, req: { name?: string; text?: string; path?: string }) => saveNotes(req))
+  ipcMain.handle('notes:open', (_e, path?: string) => {
+    const dir = notesDir()
+    if (path && isInNotes(path) && existsSync(path)) shell.openPath(path)
+    else {
+      mkdirSync(dir, { recursive: true })
+      shell.openPath(dir)
+    }
+  })
   ipcMain.handle('window:live', (_e, live: boolean) => setLive(!!live))
   // Live preview while dragging the opacity slider; the setting itself is saved separately.
   ipcMain.handle('window:opacity', (_e, v: number) => {
@@ -515,9 +569,8 @@ if (!app.requestSingleInstanceLock()) {
     loadDevEnv()
     importEnvAccounts()
     importEnvProviders()
-    // Speech-to-text on this computer: load the model now so the first line is fast.
+    // Speech-to-text on this computer: loaded while the window is open or listening (syncLocalStt).
     onLocalSttStatus(() => pushState())
-    if (getSettings().localStt) void startLocalStt()
     // The local AI (last backup) is only loaded during a live session.
     onLocalLlmStatus(() => pushState())
     refreshLocalLlm()

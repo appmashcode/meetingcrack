@@ -771,19 +771,11 @@ p {
 }
 .status-dot.listening {
   background: var(--ok);
-  box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6);
-  animation: pulse 1.6s infinite;
+  /* A steady glow: an endless pulse would redraw the window 60 times a second all meeting. */
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
 }
 .status-dot.paused {
   background: var(--warn);
-}
-@keyframes pulse {
-  70% {
-    box-shadow: 0 0 0 7px rgba(34, 197, 94, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
-  }
 }
 .status-text {
   font-weight: 600;
@@ -2829,4 +2821,25 @@ select:disabled {
 }
 .pick-add-row:hover {
   background: var(--accent-soft);
+}
+
+/* A toast with a button, e.g. "Meeting notes saved · Open". */
+.toast.with-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 6px;
+}
+.toast-action {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toast-action:hover {
+  filter: brightness(1.08);
 }
