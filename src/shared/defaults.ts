@@ -1,4 +1,4 @@
-import type { ListenerId, PersonDetails, ProviderId, Settings } from './types'
+import type { ListenerId, MeetingMode, PersonDetails, ProviderId, Settings } from './types'
 
 /**
  * The "Your details" form: what interviewers often ask. Shared so the AI gets the same labels.
@@ -95,6 +95,19 @@ export const STT_MODELS = ['whisper-large-v3-turbo', 'whisper-large-v3']
 // Groq retired the Llama 3.x chat models; these are the ones it serves now.
 export const CHAT_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']
 
+/**
+ * Ready text that a new install starts with, and that the Reset button next to a field brings back.
+ */
+export const STARTER_TEXT: Partial<Record<MeetingMode, Record<string, string>>> = {
+  client: {
+    custom: "When someone asks me to introduce myself, provide a professional, natural, and concise introduction that takes approximately 45–60 seconds to deliver verbally.\n\nHighlight my experience as a MERN Stack Developer with Generative AI expertise, key technical skills, relevant project experience, and professional strengths.\n\nUse simple, confident English that sounds natural in a real interview or client meeting. Avoid overly formal language and unnecessary technical details.",
+    rates: "Whenever a client asks about pricing or rates, always ask for their budget first before sharing your own pricing.\n\nOnce the client shares their budget, suggest a reasonable and competitive price that maximizes the chances of winning the project.\n\nI don't have any fixed pricing requirements or a specific minimum/maximum budget. Be flexible with pricing and prioritize winning the project while keeping the rate reasonable.\n\nNever quote a price before understanding the client's budget.\n\n**Availability:** Available to start immediately."
+  },
+  interview: {
+    custom: "When someone asks for my introduction, keep it professional, natural, and concise. My introduction should take approximately 45–60 seconds when spoken."
+  }
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   nativeLanguage: 'Roman Urdu',
   meetingLanguage: 'auto',
@@ -125,9 +138,9 @@ export const DEFAULT_SETTINGS: Settings = {
   profile: { name: '', role: '' },
   saved: { names: [], roles: [], details: {}, skills: {} },
   contexts: {
-    interview: { skills: '', custom: '', project: '', rates: '' },
+    interview: { skills: '', custom: STARTER_TEXT.interview!.custom, project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
-    client: { project: '', skills: '', rates: '', custom: '' }
+    client: { project: '', skills: '', rates: STARTER_TEXT.client!.rates, custom: STARTER_TEXT.client!.custom }
   }
 }
 

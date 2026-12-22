@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MeetingContexts, MeetingMode, PersonDetails, Settings } from '@shared/types'
-import { PERSON_FIELDS } from '@shared/defaults'
+import { PERSON_FIELDS, STARTER_TEXT } from '@shared/defaults'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
 import { Group, Section } from './settingsUi'
@@ -503,6 +503,20 @@ export function ModePage({
                     >
                       {generating === key ? <Spinner small /> : <Icon name="sparkle" size={14} />}
                       {generating === key ? 'Writing…' : 'Generate with AI'}
+                    </button>
+                  )}
+                  {STARTER_TEXT[mode]?.[key] !== undefined && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs"
+                      disabled={value === STARTER_TEXT[mode]?.[key]}
+                      title={value === STARTER_TEXT[mode]?.[key] ? 'This is the ready text' : 'Put back the ready text'}
+                      onClick={() => {
+                        setField(key, STARTER_TEXT[mode]![key])
+                        setImportMsg({ field: key, text: 'Ready text is back.', undo: value })
+                      }}
+                    >
+                      <Icon name="refresh" size={14} /> Reset
                     </button>
                   )}
                   {f.importable && (
