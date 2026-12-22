@@ -20,7 +20,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context; use a placeholder instead. If the requirement is unclear, end with one short clarifying question.'
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. If the requirement is unclear, end with one short clarifying question.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -146,6 +146,7 @@ Rules:
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
 - ${MODE_RULES[s.mode]}
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.
 
 Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.
 

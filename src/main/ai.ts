@@ -17,7 +17,7 @@ import type {
   TranscribeRequest,
   TranscribeResult
 } from '@shared/types'
-import type { ListenerId } from '@shared/types'
+import type { ListenerId, Settings } from '@shared/types'
 import {
   CancelledError,
   chatJson,
@@ -180,11 +180,31 @@ const HALLUCINATIONS = new Set([
 ])
 
 /** On silence Whisper sometimes just repeats its prompt back: drop that. */
-function echoesPrompt(text: string, prompt?: string): boolean {
-  if (!prompt) return false
+function echoesPrompt(text: string, prompt?: string, words?: string): boolean {
   const norm = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   const t = norm(text)
-  return t.length > 0 && norm(prompt).endsWith(t)
+  if (!t) return false
+  if (prompt && norm(prompt).endsWith(t)) return true
+  // A run of the user's own names and terms on its own is the glossary read back, not speech.
+  return !!words && t.length >= 12 && norm(words).includes(t)
+}
+
+/**
+ * The user's name, role and the technical words in their details, so Whisper spells them right
+ * from the first line of the meeting ("NestJS", "PostgreSQL", their own name).
+ */
+function glossary(s: Settings): string {
+  const ctx = s.contexts[s.mode] as unknown as Record<string, string>
+  const text = [ctx.skills, ctx.project, ctx.currentTasks, ctx.agenda].filter(Boolean).join(' ')
+  const terms = [...new Set(text.match(/[A-Za-z][\w.+#-]*[\w+#]/g) ?? [])].filter(
+    (w) => /[A-Z]/.test(w.slice(1)) || /[.#+\d]/.test(w)
+  )
+  let out = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
+  for (const w of terms) {
+    if (out.length + w.length > 140) break
+    out += (out ? ', ' : '') + w
+  }
+  return out ? out + '.' : ''
 }
 
 async function wrap<T>(fn: () => Promise<T>): Promise<ApiResult<T>> {
@@ -236,7 +256,8 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     // Only force the language for the other person; the user may speak their own language.
     const code = req.speaker === 'them' ? forced?.code : undefined
     // Whisper copies the style and spelling of the prompt: recent words keep names and terms right.
-    const prompt = req.prompt?.slice(-220)
+    const words = glossary(s)
+    const prompt = [words, req.prompt?.slice(-160)].filter(Boolean).join(' ') || undefined
     let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null
     let engine: ListenerId = 'local'
     let firstError: unknown = null
@@ -270,7 +291,7 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
       (HALLUCINATIONS.has(normalized) && (engine === 'local' || seconds < 1.5 || out.noSpeechProb > 0.15)) ||
       normalized.includes('amara.org')
     return {
-      text: isNoise || echoesPrompt(out.text, prompt) ? '' : out.text,
+      text: isNoise || echoesPrompt(out.text, req.prompt, words) ? '' : out.text,
       language: forced && req.speaker === 'them' ? forced.name : languageName(out.language),
       engine
     }
