@@ -266,7 +266,7 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
       try {
         // Whisper is loaded only while it can be needed: wait for it if it is still loading.
         if (id === 'local' && s.localStt && !localSttReady()) await startLocalStt()
-        if (id === 'local' && s.localStt && localSttReady()) out = await transcribeLocal(req.audio, code, prompt)
+        if (id === 'local' && s.localStt && localSttReady()) out = await transcribeLocal(req.audio, code, prompt, req.speaker === 'them')
         else if (id === 'groq' && s.groqStt && getApiKey()) out = await groqTranscribe(getApiKey(), s.sttModel, req.audio, code, prompt)
         else continue
         engine = id
@@ -382,6 +382,27 @@ export function answerExtras(req: ExtrasRequest): Promise<ApiResult<ExtrasResult
 }
 
 /** Opens the HTTPS connection to Groq early so the first real request skips the handshake. */
+/**
+ * The local AI reads the user's details once when the meeting starts, so the first question is
+ * answered as quickly as the later ones (it keeps what it read and starts from there next time).
+ */
+export async function primeLocal(): Promise<void> {
+  const s = getSettings()
+  const t = s.backups.local ? providerTarget('local', 'smart') : null
+  if (!t) return
+  const [system, user] = answerPrompt(s, 'Hello.', 'English', [], s.answerLength, s.answerStyle, false)
+  const stop = new AbortController()
+  await chatStream(
+    t,
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: user }
+    ],
+    () => stop.abort(),
+    { maxTokens: 1, signal: stop.signal }
+  ).catch(() => undefined)
+}
+
 export function warmup(): void {
   const s = getSettings()
   if (!s.backups.groq && !s.groqStt) return

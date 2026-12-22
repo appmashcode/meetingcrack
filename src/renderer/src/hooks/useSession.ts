@@ -65,7 +65,7 @@ const HISTORY_LINES = 30
 const TURN_GAP_MS = 6000
 
 const QUESTION_START =
-  /^((so|and|okay|ok|alright|right|well|now|great|cool|nice|perfect|thanks|thank you),?\s+)*(what|why|how|when|where|who|whom|whose|which|can you|could you|would you|will you|do you|did you|does|are you|were you|have you|has|had you|is there|is it|are there|should|tell me|tell us|walk me|walk us|explain|describe|share|give me|give us|talk about|let'?s talk|i'?d like to (know|hear)|i want to (know|hear)|i'?m curious|any questions|what about|how about)\b/
+  /^((so|and|okay|ok|alright|right|well|now|great|cool|nice|perfect|thanks|thank you),?\s+)*(what|why|how|when|where|who|whom|whose|which|can you|could you|would you|will you|do you|did you|does|are you|were you|have you|has|had you|is there|is it|are there|should|tell me|tell us|walk me|walk us|explain|describe|share|give me|give us|talk about|let'?s talk|i'?d like to (know|hear|understand)|i would like to (know|hear|understand)|i want(ed)? to (know|hear|ask|understand)|i was wondering|i'?m wondering|i'?m curious|please (tell|explain|describe|share|walk)|help me understand|let me know|any questions|what about|how about)\b/
 
 /**
  * Instant local check so an answer can start right after transcription,
@@ -74,6 +74,18 @@ const QUESTION_START =
 export function looksLikeQuestion(text: string): boolean {
   const t = text.trim().toLowerCase()
   return /[?？؟]\s*$/.test(t) || QUESTION_START.test(t)
+}
+
+/** True when a line mostly repeats what the other person said in the last few seconds. */
+function isEcho(text: string, lines: LiveLine[], at: number): boolean {
+  const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+  const mine = words(text)
+  if (!mine.length) return false
+  return lines.some((l) => {
+    if (l.speaker !== 'them' || !l.text || Math.abs(at - l.ts) > 15_000) return false
+    const theirs = new Set(words(l.text))
+    return mine.filter((w) => theirs.has(w)).length / mine.length >= 0.7
+  })
 }
 
 /** Languages the user already understands, so translating them adds nothing. */
@@ -501,7 +513,20 @@ export function useSession(
         if (!res.ok) toast(res.error)
         return
       }
+      // Without headphones the microphone also hears the speakers: a "You" line that repeats what
+      // the other person just said is that echo, not the user speaking.
+      if (speaker === 'you' && isEcho(res.data.text, linesRef.current, now)) {
+        setLines((prev) => prev.filter((l) => l.id !== id))
+        return
+      }
       patchLine(id, { text: res.data.text, language: res.data.language, pending: false })
+      if (speaker === 'them') {
+        // The echo may have been written down first: take it away now that the real line is here.
+        const echoes = linesRef.current.filter(
+          (l) => l.speaker === 'you' && l.text && isEcho(l.text, [{ ...l, speaker: 'them', text: res.data.text, ts: now }], l.ts)
+        )
+        if (echoes.length) setLines((prev) => prev.filter((l) => !echoes.includes(l)))
+      }
       const line = linesRef.current.find((l) => l.id === id)
       if (speaker === 'them' && line) void processTheirLine(line)
     },

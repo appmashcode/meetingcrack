@@ -222,9 +222,39 @@ async function inference(
 }
 
 /** Transcribes one utterance on this computer. Throws so the caller can fall back to Groq. */
-export function transcribeLocal(wav: ArrayBuffer, languageCode?: string, prompt?: string): Promise<TranscriptionOut> {
+// Whisper works on one clip at a time. Clips wait here, and the other person's speech goes
+// ahead of the user's own, so a question is never stuck behind the microphone.
+const waiting: { urgent: boolean; run: () => void }[] = []
+let working = false
+
+function nextClip(): void {
+  if (working || !waiting.length) return
+  const i = waiting.findIndex((j) => j.urgent)
+  const job = waiting.splice(i >= 0 ? i : 0, 1)[0]
+  working = true
+  job.run()
+}
+
+export function transcribeLocal(
+  wav: ArrayBuffer,
+  languageCode?: string,
+  prompt?: string,
+  urgent = false
+): Promise<TranscriptionOut> {
   if (!localSttReady()) return Promise.reject(new Error('Local Whisper is not running'))
-  return inference(wav, languageCode, prompt, 12_000)
+  return new Promise((resolve, reject) => {
+    waiting.push({
+      urgent,
+      run: () =>
+        inference(wav, languageCode, prompt, 12_000)
+          .then(resolve, reject)
+          .finally(() => {
+            working = false
+            nextClip()
+          })
+    })
+    nextClip()
+  })
 }
 
 /** A quarter second of silence as a 16 kHz WAV. */

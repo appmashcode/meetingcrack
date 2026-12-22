@@ -256,7 +256,7 @@ function syncLocalStt(): void {
 
 /** The local AI holds ~3 GB of the graphics card: keep it loaded only while it can be needed. */
 function syncLocalLlm(): void {
-  if (isLive && getSettings().backups.local) void startLocalLlm()
+  if (isLive && getSettings().backups.local) void startLocalLlm().then(() => (isLive ? ai.primeLocal() : undefined))
   else stopLocalLlm()
 }
 

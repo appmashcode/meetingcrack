@@ -120,7 +120,7 @@ export function analyzePrompt(s: Settings, text: string, language: string, histo
   const system = `You help a ${s.nativeLanguage} speaker follow a live ${modeLabel(s.mode)}. "Them" is the other person, "You" is the user.
 For the NEW LINE spoken by Them:
 1. translation: translate the NEW LINE into ${nativeDescription(s.nativeLanguage)}. Give the natural meaning, not word-for-word. Keep technical words (React, API, deadline, invoice) in English.
-2. is_question: true if the NEW LINE, together with Them's lines just before it, asks the user something or clearly expects the user to reply now (a question, or a request like "tell me about...", "walk me through...", "can you..."). false for plain statements, greetings, small talk that needs no answer, or when Them is clearly still mid-sentence.
+2. is_question: true if the NEW LINE, together with Them's lines just before it, asks the user something or clearly expects the user to reply now (a question, or a request like "tell me about...", "walk me through...", "can you...", "I would like to know how you...", "I want to understand..."). false for plain statements, greetings, small talk that needs no answer, or when Them is clearly still mid-sentence.
 3. question: when is_question is true, the complete question written clearly in its original language, joining earlier partial lines if the question was split. Otherwise "".
 Return only JSON: {"translation": "...", "is_question": true, "question": "..."}`
   const user = `Recent conversation:\n${formatHistory(history)}\n\nNEW LINE (Them, ${language || 'unknown language'}): "${text}"`
@@ -157,7 +157,7 @@ Output ONLY the words the user will say. No quotes, no labels like "Answer:", no
 
 CONTEXT:
 ${contextBlock(s)}`
-  const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"`
+  const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"\n\n(Use only facts from the CONTEXT. Years of experience, numbers, employers or projects that are not in it become a placeholder such as [number] or [project name].)`
   return [system, user]
 }
 
