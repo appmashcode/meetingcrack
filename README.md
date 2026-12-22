@@ -1,4 +1,4 @@
-# Break Language Barrier: Real-time Meeting Copilot
+# BridgeTalk: Real-time Meeting Copilot
 
 A Windows desktop app that listens to Google Meet, Microsoft Teams and Zoom meetings, translates everything into your language, detects questions, and suggests an answer to say in the language of the meeting.
 
@@ -7,7 +7,7 @@ A Windows desktop app that listens to Google Meet, Microsoft Teams and Zoom meet
 | Feature | What it does |
 |---|---|
 | **Meeting sources** | Listens to the computer's system audio, so it works with Meet, Teams, Zoom and any other app. No bot joins the meeting. |
-| **Meeting modes** | Interview (CV upload, job description, company, custom), Standup (daily update, agenda, tasks, custom), Client Call (project, skills/portfolio, rates, custom) |
+| **Meeting modes** | Client Call (project, skills & portfolio, rates & availability, custom), Interview (skills & portfolio, job details, salary & availability, custom), Standup (daily update, agenda, tasks, custom) |
 | **Real-time AI** | Speech-to-text (Groq Whisper), language detection, question detection, answers from your context (CV/project), conversation memory |
 | **Translation** | Whatever language the other person speaks, the meaning appears below in your language (Roman Urdu by default) |
 | **Answer controls** | Short/Medium/Long; Simple English/Professional/Friendly/Technical/Confident; Simplify; Explain Question; optional Turbo answers |
@@ -79,7 +79,7 @@ Each `GROQ_API_KEY_<NAME>` becomes an account called `<Name>`; a plain `GROQ_API
 
 ### Local speech recognition (free, no limits)
 
-**Settings → Speech recognition → Install** downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a Whisper model to `%LOCALAPPDATA%\BreakLanguageBarrier\whisper` (about 1.3 GB with an NVIDIA GPU: CUDA build + `large-v3-turbo`; about 200 MB without: CPU build + `small`). The app then runs `whisper-server` on `127.0.0.1` and transcribes every line on your computer. On a GTX 1070 a line takes about 0.2–0.3 s, as fast as Groq, with no daily limit, so Groq's limit is left for answers. If local Whisper is off or fails, Groq Whisper takes over automatically.
+**Settings → Speech recognition → Install** downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a Whisper model to `%LOCALAPPDATA%\BridgeTalk\whisper` (about 1.3 GB with an NVIDIA GPU: CUDA build + `large-v3-turbo`; about 200 MB without: CPU build + `small`). The app then runs `whisper-server` on `127.0.0.1` and transcribes every line on your computer. On a GTX 1070 a line takes about 0.2–0.3 s, as fast as Groq, with no daily limit, so Groq's limit is left for answers. If local Whisper is off or fails, Groq Whisper takes over automatically.
 
 ### Backup AI (free)
 
@@ -95,7 +95,7 @@ Measured time to the first words of an answer: Groq 0.1–0.6 s, backups 0.7–1
 
 ### Local AI (last backup)
 
-If Groq, Cloudflare and Gemini are all busy or there is no internet, answers come from a small model on your own graphics card: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` with **Qwen3.5-4B** (Q4_K_M, 3 GB; CUDA 12.4 build, because CUDA 13 no longer supports GTX 10-series cards). It is slower and simpler than the cloud models but has no limit. It is installed from **Settings → Who listens and who answers** into `%LOCALAPPDATA%\BreakLanguageBarrier\llm`, and it is loaded only during a live session, so the graphics card's memory is free the rest of the time.
+If Groq, Cloudflare and Gemini are all busy or there is no internet, answers come from a small model on your own graphics card: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` with **Qwen3.5-4B** (Q4_K_M, 3 GB; CUDA 12.4 build, because CUDA 13 no longer supports GTX 10-series cards). It is slower and simpler than the cloud models but has no limit. It is installed from **Settings → Who listens and who answers** into `%LOCALAPPDATA%\BridgeTalk\llm`, and it is loaded only during a live session, so the graphics card's memory is free the rest of the time.
 
 **Settings → Who listens and who answers** shows both lists in order (main first, then backups), which ones are switched on, and which one is working right now. Use the arrows to change the order (the top one that is on becomes the main) and the switch to turn any engine off, Groq included.
 
@@ -113,7 +113,18 @@ The app keeps an icon in the tray by the clock: click it to open the app, right-
 npm run dist
 ```
 
-This creates `BreakLanguageBarrier-Setup-1.0.0.exe` in the `release/` folder, which any Windows user can install. The app starts once the installer finishes and from then on with Windows. Without a code-signing certificate, Windows shows an "Unknown publisher" warning (More info → Run anyway).
+This creates `BridgeTalk-Setup-1.0.0.exe` in the `release/` folder, which any Windows user can install. The app starts once the installer finishes and from then on with Windows. Without a code-signing certificate, Windows shows an "Unknown publisher" warning (More info → Run anyway).
+
+### First start on a new computer
+
+The first time BridgeTalk opens, a short setup:
+
+1. **Your computer**: checks Windows 10/11 64-bit, memory (8 GB minimum, 16 GB recommended), processor (4 cores minimum, 6 recommended), an NVIDIA graphics card (6 GB or more recommended; without one the AI runs on the processor, more slowly), free disk space and internet.
+2. **Where to save**: choose the drive or folder for the AI models (about 5 GB with an NVIDIA card, 4 GB without), with the free space of each drive.
+3. **Download**: Whisper and the local AI download with a progress bar, speed and time left. Pause and Resume at any time; a download cut off by a lost connection or a closed app goes on from where it stopped.
+4. **Ready**: the app opens with the local AI on.
+
+**Settings → AI models → Set up again** runs it once more, for example to use another drive.
 
 ## How it works
 

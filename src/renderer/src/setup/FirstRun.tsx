@@ -222,7 +222,7 @@ export function FirstRun({
     <div className="firstrun">
       <TitleBar>
         <Logo size={24} />
-        <span className="app-name">Break Language Barrier</span>
+        <span className="app-name">BridgeTalk</span>
         <span className="app-tag">Setup</span>
       </TitleBar>
 
@@ -280,7 +280,7 @@ export function FirstRun({
             </p>
             <div className="fr-drives" role="radiogroup" aria-label="Drive">
               {info.drives.map((d) => {
-                const target = d.root === driveOf(info.defaultDir) ? info.defaultDir : `${d.root}BreakLanguageBarrier`
+                const target = d.root === driveOf(info.defaultDir) ? info.defaultDir : `${d.root}BridgeTalk`
                 const fits = d.freeGB >= info.needGB
                 const chosen = driveOf(dir) === d.root
                 return (

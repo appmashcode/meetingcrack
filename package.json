@@ -1,5 +1,6 @@
 {
-  "name": "break-language-barrier",
+  "name": "bridgetalk",
+  "productName": "BridgeTalk",
   "version": "1.0.0",
   "description": "Real-time meeting copilot: understands any language, translates to your language and suggests answers.",
   "main": "./out/main/index.js",

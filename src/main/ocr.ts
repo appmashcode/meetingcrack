@@ -25,7 +25,7 @@ $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]
 $result.Lines | ForEach-Object { $_.Text }
 `
 
-const dir = (): string => join(app.getPath('temp'), 'break-language-barrier-ocr')
+const dir = (): string => join(app.getPath('temp'), 'bridgetalk-ocr')
 
 /** The text in a PNG image, line by line. */
 export function readImageText(png: Buffer): Promise<string> {

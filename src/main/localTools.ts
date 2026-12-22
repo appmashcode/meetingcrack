@@ -7,9 +7,16 @@ import { createWriteStream, existsSync, readdirSync, renameSync, rmSync, statSyn
 import { createServer } from 'node:net'
 import { join } from 'path'
 
-/** %LOCALAPPDATA%\BreakLanguageBarrier: big files stay out of the roaming profile. */
-export const defaultModelsDir = (): string =>
-  join(process.env.LOCALAPPDATA || app.getPath('userData'), 'BreakLanguageBarrier')
+/**
+ * %LOCALAPPDATA%\BridgeTalk: big files stay out of the roaming profile. Models downloaded under the
+ * app's old name stay where they are and are used from there, so nothing is downloaded twice.
+ */
+export function defaultModelsDir(): string {
+  const base = process.env.LOCALAPPDATA || app.getPath('userData')
+  const old = join(base, 'BreakLanguageBarrier')
+  const now = join(base, 'BridgeTalk')
+  return existsSync(old) && !existsSync(now) ? old : now
+}
 
 let chosenDir = ''
 /** Where the engines and models live: the folder the user chose, or the default one. */

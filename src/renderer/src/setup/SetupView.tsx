@@ -64,7 +64,7 @@ export function SetupView({
     <div className="setup">
       <TitleBar>
         <Logo size={24} />
-        <span className="app-name">Break Language Barrier</span>
+        <span className="app-name">BridgeTalk</span>
         <span className="app-tag">Real-time meeting copilot</span>
       </TitleBar>
 

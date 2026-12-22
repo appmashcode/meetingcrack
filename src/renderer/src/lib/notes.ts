@@ -113,7 +113,7 @@ export function buildNotes(opts: {
       `<div class="line ${l.speaker}"><span class="t">${time(l.ts)}</span><span class="who">${who}</span><div>${para(l.text)}${tr}</div></div>`
     )
   }
-  out.push('<footer>Saved by Break Language Barrier</footer>')
+  out.push('<footer>Saved by BridgeTalk</footer>')
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${out.join('\n')}</body></html>`
 }

@@ -1,5 +1,5 @@
-appId: com.breaklanguagebarrier.copilot
-productName: Break Language Barrier
+appId: com.bridgetalk.app
+productName: BridgeTalk
 directories:
   buildResources: build
   output: release
@@ -13,12 +13,12 @@ win:
     - target: nsis
       arch: [x64]
   icon: build/icon.ico
-  artifactName: BreakLanguageBarrier-Setup-${version}.${ext}
+  artifactName: BridgeTalk-Setup-${version}.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
-  shortcutName: Break Language Barrier
+  shortcutName: BridgeTalk
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   runAfterFinish: true

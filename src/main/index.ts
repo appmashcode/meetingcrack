@@ -14,7 +14,7 @@ import {
   Tray,
   type Rectangle
 } from 'electron'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { release } from 'os'
 import { dirname, join, resolve } from 'path'
 import { MIN_OPACITY } from '@shared/defaults'
@@ -43,6 +43,35 @@ import { getLocalLlmStatus, installLocalLlm, onLocalLlmStatus, refreshLocalLlm, 
 import { getLocalSttStatus, installLocalStt, onLocalSttStatus, refreshLocalStt, startLocalStt, stopLocalStt } from './whisper'
 import { pauseDownloads, setModelsDir } from './localTools'
 import { systemInfo } from './system'
+
+export const APP_NAME = 'BridgeTalk'
+const APP_ID = 'com.bridgetalk.app'
+/** The id Windows knew the app by before it was called BridgeTalk (start-up entry, taskbar). */
+const OLD_APP_ID = 'com.breaklanguagebarrier.copilot'
+
+/**
+ * Settings live in %APPDATA%\BridgeTalk. The first time, the ones saved under the app's old name are
+ * copied over (with Local State, which holds the key that unlocks the saved API keys), so nothing is lost.
+ * The old folder stays as it was, as a backup.
+ */
+function useAppFolder(): void {
+  if (app.commandLine.hasSwitch('user-data-dir')) return
+  const appData = app.getPath('appData')
+  const dir = join(appData, APP_NAME)
+  app.setPath('userData', dir)
+  if (existsSync(join(dir, 'settings.json'))) return
+  for (const old of ['break-language-barrier', 'Break Language Barrier']) {
+    const from = join(appData, old)
+    if (!existsSync(join(from, 'settings.json'))) continue
+    mkdirSync(dir, { recursive: true })
+    for (const f of ['settings.json', 'Local State', 'overlay.json']) {
+      if (existsSync(join(from, f))) copyFileSync(join(from, f), join(dir, f))
+    }
+    return
+  }
+}
+app.setName(APP_NAME)
+useAppFolder()
 
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -96,7 +125,7 @@ function quitApp(): void {
 /** The icon next to the clock: click opens the app, right-click has the menu. */
 function createTray(): void {
   tray = new Tray(nativeImage.createFromPath(ICON_PATH))
-  tray.setToolTip('Break Language Barrier')
+  tray.setToolTip(APP_NAME)
   tray.on('click', showWindow)
   updateTrayMenu()
 }
@@ -106,7 +135,7 @@ function updateTrayMenu(): void {
   const s = getSettings()
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open Break Language Barrier', click: showWindow },
+      { label: `Open ${APP_NAME}`, click: showWindow },
       { type: 'separator' },
       {
         label: 'Start with Windows',
@@ -131,6 +160,8 @@ function updateTrayMenu(): void {
 function applyStartup(): void {
   if (process.platform !== 'win32') return
   const openAtLogin = getSettings().startWithWindows
+  // The start-up entry under the old name would open the app a second time: take it away.
+  app.setLoginItemSettings({ openAtLogin: false, name: OLD_APP_ID })
   app.setLoginItemSettings(
     app.isPackaged
       ? { openAtLogin, args: ['--hidden'] }
@@ -304,7 +335,7 @@ function createWindow(show = !startHidden): void {
     // Transparent background so the acrylic material shows through the page.
     backgroundColor: SUPPORTS_MATERIAL ? '#00000000' : '#f3f3f3',
     ...(SUPPORTS_MATERIAL ? { backgroundMaterial: 'acrylic' as const } : {}),
-    title: 'Break Language Barrier',
+    title: APP_NAME,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -327,7 +358,7 @@ function createWindow(show = !startHidden): void {
       tray.displayBalloon({
         iconType: 'info',
         title: 'Still running',
-        content: 'Break Language Barrier is in the tray by the clock. Right-click its icon to quit.'
+        content: `${APP_NAME} is in the tray by the clock. Right-click its icon to quit.`
       })
     }
   })
@@ -651,7 +682,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', showWindow)
 
   app.whenReady().then(() => {
-    app.setAppUserModelId('com.breaklanguagebarrier.copilot')
+    app.setAppUserModelId(APP_ID)
     loadDevEnv()
     importEnvAccounts()
     importEnvProviders()
