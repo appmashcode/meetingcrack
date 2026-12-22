@@ -207,7 +207,7 @@ function applyPin(): void {
 function placeOverlay(): void {
   if (!win) return
   placingUntil = Date.now() + 1000
-  win.setBounds(overlayBounds(getSettings().overlayPosition), true)
+  win.setBounds(overlayBounds(getSettings().overlayPosition))
 }
 
 /** The user moved or resized the meeting window: open it there next time. */
@@ -592,7 +592,9 @@ function registerIpc(): void {
     const rest = { ...savedRects() }
     delete rest[pos]
     saveRects(rest)
-    if (isLive) placeOverlay()
+    if (!isLive || !win) return
+    if (win.isMaximized()) win.unmaximize()
+    placeOverlay()
   })
   ipcMain.handle('window:minimize', () => win?.minimize())
   ipcMain.handle('window:toggle-maximize', () => {

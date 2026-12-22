@@ -20,7 +20,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. If the requirement is unclear, end with one short clarifying question.'
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -30,11 +30,16 @@ const LENGTH_RULES: Record<AnswerLength, string> = {
 }
 
 const STYLE_RULES: Record<AnswerStyle, string> = {
-  simple: 'Simple: everyday words, short sentences, no idioms or rare words (B1 level).',
-  professional: 'Professional and polite, clear business language.',
-  friendly: 'Warm and friendly, conversational, still professional.',
-  technical: 'Technically precise with correct terms and concrete details, but still easy to say aloud.',
-  confident: 'Confident and direct: no hedging such as "maybe" or "I think"; state things clearly.'
+  simple:
+    'Simple English: only the most common everyday words, sentences of at most 12 words, no jargon unless the question used it (B1 level).',
+  professional:
+    'Professional: polite, formal business English, calm and precise; no slang and no casual phrases.',
+  friendly:
+    "Friendly: warm and relaxed, like talking to a colleague; contractions such as I'm and we'll are good, and a light positive touch is fine.",
+  technical:
+    'Technical: name the specific tools, methods and terms (from the skills when possible) and give at least one concrete technical detail.',
+  confident:
+    'Confident: direct and certain; say what you do and the result it brings; no hedging words such as maybe, I think, I try or hopefully.'
 }
 
 const MAX_FIELD = 2500
@@ -141,7 +146,7 @@ Rules:
 - Language of the answer: ${language}.
 - Length: ${LENGTH_RULES[length]}
 - Style: ${STYLE_RULES[style]}${simplify ? '\n- Make it extra easy to say: very common words, sentences of at most 12 words, no idioms.' : ''}
-- It is read aloud from a screen by a non-native speaker: plain spoken sentences only, everyday words, short sentences, no idioms or rare words. No lists, markdown, emojis or stage directions.
+- It is read aloud from a screen by a non-native speaker: plain spoken sentences that are easy to say, no idioms. Choose the words to fit the style above. No lists, markdown, emojis or stage directions.
 - Answer the actual question directly in the first sentence. Sound like a person talking, not an essay.
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.

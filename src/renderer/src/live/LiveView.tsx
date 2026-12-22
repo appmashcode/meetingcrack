@@ -237,6 +237,15 @@ export function LiveView({
           </button>
           <button
             type="button"
+            className="icon-btn"
+            onClick={() => void window.api.resetOverlayPlace()}
+            title="Fit to the top of the screen"
+            aria-label="Fit to the top of the screen"
+          >
+            <Icon name="fit-top" size={16} />
+          </button>
+          <button
+            type="button"
             className={`icon-btn pin-btn${settings.overlayPinned ? ' on' : ''}`}
             aria-pressed={settings.overlayPinned}
             onClick={() => {

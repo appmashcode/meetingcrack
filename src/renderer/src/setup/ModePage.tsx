@@ -64,6 +64,7 @@ function PickOrAdd({
   onPick,
   onAdd,
   onRemove,
+  onEdit,
   onAddClick
 }: {
   value: string
@@ -74,6 +75,8 @@ function PickOrAdd({
   onPick: (v: string) => void
   onAdd: (v: string) => void
   onRemove: (v: string) => void
+  /** Shows a pencil next to each saved item. */
+  onEdit?: (v: string) => void
   /** Opens a bigger form instead of the one-line box. */
   onAddClick?: () => void
 }) {
@@ -201,6 +204,20 @@ function PickOrAdd({
                       <span className="pick-check">{item === value && <Icon name="check" size={14} />}</span>
                       <span className="pick-text">{item}</span>
                     </button>
+                    {g.removable && onEdit && (
+                      <button
+                        type="button"
+                        className="pick-remove pick-edit"
+                        title={`Edit "${item}"`}
+                        aria-label={`Edit ${item}`}
+                        onClick={() => {
+                          setOpen(false)
+                          onEdit(item)
+                        }}
+                      >
+                        <Icon name="edit" size={14} />
+                      </button>
+                    )}
                     {g.removable && (
                       <button
                         type="button"
@@ -415,6 +432,7 @@ export function ModePage({
                 onPick={(next) => setName(next)}
                 onAdd={(next) => setName(next)}
                 onRemove={removeName}
+                onEdit={(item) => setPerson(item)}
                 onAddClick={() => setPerson('')}
               />
               {name && (
