@@ -119,10 +119,11 @@ export const DEFAULT_SETTINGS: Settings = {
   closeToTray: true,
   saveNotes: true,
   overlayPosition: 'top-bar',
+  overlayPinned: false,
   overlayOpacity: 1,
   hideFromScreenShare: true,
   profile: { name: '', role: '' },
-  saved: { names: [], roles: [], details: {} },
+  saved: { names: [], roles: [], details: {}, skills: {} },
   contexts: {
     interview: { skills: '', custom: '', project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
@@ -145,6 +146,12 @@ function people(saved: unknown): Record<string, Partial<PersonDetails>> {
     if (Object.keys(clean).length) out[name] = clean as Partial<PersonDetails>
   }
   return out
+}
+
+/** A saved map of text, keeping only non-empty strings. */
+function texts(v: unknown): Record<string, string> {
+  if (!v || typeof v !== 'object') return {}
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string' && x.trim())) as Record<string, string>
 }
 
 /** A saved order, cleaned: unknown or repeated entries dropped, missing ones added at the end. */
@@ -170,12 +177,12 @@ export function mergeSettings(saved: unknown): Settings {
     saved: {
       names: strings(s.saved?.names),
       roles: strings(s.saved?.roles),
-      details: people(s.saved?.details)
+      details: people(s.saved?.details),
+      skills: texts(s.saved?.skills)
     },
     backups: { ...d.backups, ...(s.backups ?? {}) },
-    overlayPosition: (['top-bar', 'top-center', 'right'] as const).includes(s.overlayPosition as never)
-      ? (s.overlayPosition as Settings['overlayPosition'])
-      : d.overlayPosition,
+    // Only the top bar is left; older "under the camera" / "right side" choices become it.
+    overlayPosition: 'top-bar',
     overlayOpacity: Math.min(1, Math.max(MIN_OPACITY, Number(s.overlayOpacity) || d.overlayOpacity)),
     listenOrder: order(s.listenOrder, LISTENERS),
     answerOrder: order(s.answerOrder, ANSWER_ENGINES),

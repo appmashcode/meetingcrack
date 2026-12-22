@@ -1,4 +1,5 @@
 import type { PronunciationTip } from '@shared/types'
+import { isMultipleChoice, pickedOptions } from '@shared/choice'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
@@ -111,12 +112,29 @@ export function SuggestionCard({ session }: { session: Session }) {
           <p className="filler">
             <Spinner small />
             <span>
-              Start with: <b>“{sug.filler}”</b>
+              {isMultipleChoice(sug.question) ? (
+                <>Finding the right option…</>
+              ) : (
+                <>
+                  Start with: <b>“{sug.filler}”</b>
+                </>
+              )}
             </span>
           </p>
         )}
         {result && (
           <>
+            {isMultipleChoice(sug.question) && pickedOptions(result.answer).length > 0 && (
+              <div className="picked">
+                {pickedOptions(result.answer).map((p, i) => (
+                  <span key={i} className="picked-chip">
+                    <Icon name="check" size={16} />
+                    {p.question && <span className="picked-q">{p.question}</span>}
+                    Select <b>{p.letters.join(', ')}</b>
+                  </span>
+                ))}
+              </div>
+            )}
             <p className="answer-text">
               {result.answer}
               {loading && <span className="caret" />}

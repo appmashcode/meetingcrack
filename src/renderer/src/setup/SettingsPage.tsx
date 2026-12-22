@@ -3,7 +3,7 @@ import type { PublicAccount, PublicState, Settings } from '@shared/types'
 import { CHAT_MODELS, MIN_OPACITY, STT_MODELS } from '@shared/defaults'
 import { listMicrophones } from '../audio/capture'
 import { Icon } from '../components/Icon'
-import { Segmented, Spinner } from '../components/ui'
+import { Spinner } from '../components/ui'
 import { EngineSections } from './EnginesCard'
 import { Group, Section, SettingRow, Switch } from './settingsUi'
 import { estimate, formatDuration, modelRoles, useNow } from '../lib/limits'
@@ -183,20 +183,14 @@ export function SettingsPage({
           <Section title="Meeting window" desc="The small window you read from during a meeting.">
             <Group>
               <SettingRow
-                icon="restore"
-                title="Position"
-                desc="Top bar keeps the sides and bottom of the screen free. If you move or resize the window, it opens there next time."
-                wide
+                icon="pin"
+                title="Pin the window"
+                desc="It opens as a bar along the top of the screen. Move or resize it during a meeting, then pin it: it stays exactly there and cannot be moved by accident. Also in the meeting window (pin button)."
               >
-                <Segmented
-                  value={s.overlayPosition}
-                  options={[
-                    { value: 'top-bar', label: 'Top bar' },
-                    { value: 'top-center', label: 'Under the camera' },
-                    { value: 'right', label: 'Right side' }
-                  ]}
-                  onChange={(v) => update({ overlayPosition: v })}
-                />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void window.api.resetOverlayPlace()}>
+                  Back to the top
+                </button>
+                <Switch on={s.overlayPinned} onChange={(v) => update({ overlayPinned: v })} label="Pin the window" />
               </SettingRow>
               <SettingRow icon="gauge" title="See-through" desc="Lower it to work on what is behind the window. Also in the meeting window (eye button).">
                 <span className="s-range">

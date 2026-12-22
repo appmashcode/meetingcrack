@@ -101,7 +101,7 @@ If Groq, Cloudflare and Gemini are all busy or there is no internet, answers com
 
 ### Meeting window
 
-When listening starts, the meeting window is pinned as a wide bar along the top of the screen, so the sides and bottom stay free for other work (**Settings → Meeting window** also offers "Under the camera" and "Right side"). Move or resize it and it opens there next time. The eye button in the meeting window sets how see-through it is (30–100%) and can put the window back in its place.
+When listening starts, the meeting window opens as a wide bar along the top of the screen, so the sides and bottom stay free for other work. Move or resize it and it opens there next time. The pin button in its title bar (or **Settings → Meeting window → Pin the window**) locks it in place: it cannot be dragged, resized or maximized by accident until you unpin it. The eye button sets how see-through it is (30–100%) and can put the window back at the top.
 
 ### Tray and start with Windows
 

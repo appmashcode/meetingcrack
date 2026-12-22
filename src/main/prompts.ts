@@ -6,6 +6,7 @@ import type {
   Settings
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
+import { isMultipleChoice } from '@shared/choice'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -133,6 +134,7 @@ export function answerPrompt(
   const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : '']
     .filter(Boolean)
     .join(', ')
+  if (isMultipleChoice(question)) return choicePrompt(s, who, question, language, length)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
 Rules:
@@ -151,6 +153,23 @@ CONTEXT:
 ${contextBlock(s)}`
   const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"`
   return [system, user]
+}
+
+/** Multiple choice: name the option to pick first, then say briefly why. */
+function choicePrompt(s: Settings, who: string, question: string, language: string, length: AnswerLength): string[] {
+  const why = length === 'long' ? 'two to four short sentences' : 'one or two short sentences'
+  const system = `You help ${who} answer a multiple-choice question, usually from a screenshot of a test or quiz. The text may contain small reading errors (for example "o" before an option is just a radio button).
+
+Rules:
+- First line, exactly in this form: Answer: <letter>) <the option's text as written>
+- Then, in ${why} of ${language}, why that option is right. Plain words, no lists or markdown.
+- If more than one question is shown, give each its own "Answer:" line, starting with its number, e.g. "Q3 Answer: B) …", each followed by its reason. Skip a question whose options are cut off.
+- If more than one option is correct (the question says "select all" or similar), list every correct letter on the Answer line, e.g. "Answer: A) …, C) …".
+- Pick the option that is technically correct, using the CONTEXT only for questions about the user.
+
+CONTEXT:
+${contextBlock(s)}`
+  return [system, `Question:\n${question}`]
 }
 
 /** Meaning + pronunciation for an answer that is already on screen. */

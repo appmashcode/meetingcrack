@@ -186,21 +186,22 @@ function overlayBounds(position: OverlayPosition): Rectangle {
   if (saved && fitsOnScreen(saved)) return saved
   const display = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
   const area = display.workArea
-  if (position === 'top-bar') {
-    // A wide, short bar pinned to the top: the rest of the screen stays free for other work.
-    const width = Math.min(1480, Math.round(area.width * 0.72))
-    const height = Math.min(340, Math.max(240, Math.round(area.height * 0.33)))
-    return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height }
-  }
-  if (position === 'top-center') {
-    // Smaller, right under the webcam so reading looks like eye contact.
-    const width = Math.min(820, area.width - 40)
-    const height = Math.min(430, area.height - 40)
-    return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height }
-  }
-  const width = Math.min(460, area.width - 40)
-  const height = Math.min(820, area.height - 40)
-  return { x: area.x + area.width - width - 16, y: area.y + 16, width, height }
+  // A wide, short bar at the top: the rest of the screen stays free for other work.
+  const width = Math.min(1480, Math.round(area.width * 0.72))
+  const height = Math.min(340, Math.max(240, Math.round(area.height * 0.33)))
+  return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height }
+}
+
+/**
+ * Pinned: during a meeting the window cannot be dragged, resized or maximized, so it stays
+ * exactly where the user put it. The setup screen always moves freely.
+ */
+function applyPin(): void {
+  if (!win) return
+  const locked = isLive && getSettings().overlayPinned
+  win.setMovable(!locked)
+  win.setResizable(!locked)
+  win.setMaximizable(!locked)
 }
 
 function placeOverlay(): void {
@@ -284,6 +285,7 @@ function setLive(live: boolean): void {
     if (setupBounds) win.setBounds(setupBounds, true)
   }
   applyWindowSettings(s)
+  applyPin()
   syncLocalLlm()
   syncLocalStt()
 }
@@ -468,9 +470,13 @@ function registerIpc(): void {
   ipcMain.handle('state:get', () => getPublicState())
   ipcMain.handle('settings:save', (_e, next: Settings) => {
     const before = getSettings().startWithWindows
-    const beforePos = getSettings().overlayPosition
+    const wasPinned = getSettings().overlayPinned
     const saved = saveSettings(next)
-    if (isLive && saved.overlayPosition !== beforePos) placeOverlay()
+    if (saved.overlayPinned !== wasPinned) {
+      // Pinning keeps the current place for every meeting after this one too.
+      if (saved.overlayPinned && isLive) rememberOverlay()
+      applyPin()
+    }
     applyWindowSettings(saved)
     if (saved.startWithWindows !== before) applyStartup()
     syncLocalStt()
@@ -590,7 +596,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('window:minimize', () => win?.minimize())
   ipcMain.handle('window:toggle-maximize', () => {
-    if (!win) return
+    // A pinned meeting window keeps its size and place.
+    if (!win || (isLive && getSettings().overlayPinned)) return
     if (win.isMaximized()) win.unmaximize()
     else win.maximize()
   })

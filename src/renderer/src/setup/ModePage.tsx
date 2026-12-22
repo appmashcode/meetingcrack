@@ -6,6 +6,10 @@ import { Spinner } from '../components/ui'
 import { Group, Section } from './settingsUi'
 import { PersonForm, filledCount } from './PersonForm'
 import { MODE_INFO, ROLE_GROUPS } from '../lib/options'
+import { defaultSkills } from '../lib/roleSkills'
+
+/** Meeting types that have a Skills & Portfolio field. */
+const SKILL_MODES = ['client', 'interview'] as const
 
 type ContextKey = keyof MeetingContexts['interview'] | keyof MeetingContexts['standup'] | keyof MeetingContexts['client']
 
@@ -261,14 +265,41 @@ export function ModePage({
   ]
   const setName = (next: string): void =>
     update({ profile: { ...settings.profile, name: next }, saved: { ...settings.saved, names: keep(settings.saved.names, name, next) } })
-  const setRole = (next: string): void =>
+  // A new role brings its own skills: the ones the user wrote for it before, or ready-made ones.
+  // What was written for the old role is kept, so switching back brings it again.
+  const setRole = (next: string): void => {
+    const contexts = { ...settings.contexts }
+    const skills = { ...settings.saved.skills }
+    let before: string | undefined
+    if (next !== role) {
+      for (const m of SKILL_MODES) {
+        const cur = contexts[m].skills
+        if (role) {
+          if (cur.trim() && cur !== defaultSkills(role)) skills[`${m}|${role}`] = cur
+          else delete skills[`${m}|${role}`]
+        }
+        if (m === mode) before = cur
+        contexts[m] = { ...contexts[m], skills: skills[`${m}|${next}`] ?? defaultSkills(next) }
+      }
+    }
     update({
       profile: { ...settings.profile, role: next },
+      contexts,
       saved: {
         ...settings.saved,
-        roles: keep(settings.saved.roles, ...[role, next].filter((r) => !knownRoles.includes(r)))
+        roles: keep(settings.saved.roles, ...[role, next].filter((r) => !knownRoles.includes(r))),
+        skills
       }
     })
+    if (before === undefined || !(SKILL_MODES as readonly string[]).includes(mode)) return
+    const now = (contexts[mode] as unknown as Record<string, string>).skills
+    if (now === before) return
+    setImportMsg({
+      field: 'skills',
+      text: now ? `Skills for ${next}. Edit them as you like.` : `No ready skills for ${next}. Press Generate with AI.`,
+      undo: before
+    })
+  }
 
   // Success notes (with Undo) fade away by themselves after a few seconds; errors stay.
   useEffect(() => {
@@ -306,7 +337,11 @@ export function ModePage({
   const removeRole = (item: string): void =>
     update({
       profile: { ...settings.profile, role: role === item ? '' : role },
-      saved: { ...settings.saved, roles: settings.saved.roles.filter((r) => r !== item) }
+      saved: {
+        ...settings.saved,
+        roles: settings.saved.roles.filter((r) => r !== item),
+        skills: Object.fromEntries(Object.entries(settings.saved.skills).filter(([k]) => !k.endsWith(`|${item}`)))
+      }
     })
 
   const generate = async (key: string): Promise<void> => {

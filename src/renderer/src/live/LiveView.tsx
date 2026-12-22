@@ -235,6 +235,19 @@ export function LiveView({
           >
             <Icon name="paste" size={16} />
           </button>
+          <button
+            type="button"
+            className={`icon-btn pin-btn${settings.overlayPinned ? ' on' : ''}`}
+            aria-pressed={settings.overlayPinned}
+            onClick={() => {
+              const pin = !settings.overlayPinned
+              onSettings({ overlayPinned: pin })
+              session.toast(pin ? 'Pinned: the window stays here' : 'Unpinned: you can move the window')
+            }}
+            title={settings.overlayPinned ? 'Pinned here. Click to move it again' : 'Pin the window here'}
+          >
+            <Icon name="pin" size={16} />
+          </button>
           <OpacityControl value={settings.overlayOpacity} onChange={(v) => onSettings({ overlayOpacity: v })} />
           {active ? (
             <>

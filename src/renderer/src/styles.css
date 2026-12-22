@@ -3039,3 +3039,45 @@ select:disabled {
     padding: 10px 14px;
   }
 }
+
+/* Multiple choice: the option to pick, big and green above the answer */
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.picked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px 5px 10px;
+  border-radius: 999px;
+  background: #e7f6ec;
+  border: 1px solid #9fd8b3;
+  color: #0f6b33;
+  font-size: 15px;
+  font-weight: 600;
+}
+.picked-chip b {
+  font-size: 18px;
+  font-weight: 800;
+}
+.picked-q {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #0f6b33;
+  color: #fff;
+  font-size: 12px;
+}
+
+/* Pin button in the meeting window: filled blue while pinned */
+.pin-btn.on {
+  background: var(--accent);
+  color: #fff;
+}
+.pin-btn.on:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+  filter: brightness(1.08);
+}

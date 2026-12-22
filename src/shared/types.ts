@@ -5,7 +5,8 @@ export type AnswerLength = 'short' | 'medium' | 'long'
 export type AnswerStyle = 'simple' | 'professional' | 'friendly' | 'technical' | 'confident'
 export type Speaker = 'them' | 'you'
 /** Where the meeting window sits: a wide bar along the top, small under the camera, or a side panel. */
-export type OverlayPosition = 'top-bar' | 'top-center' | 'right'
+/** The meeting window is a wide bar along the top (the only position kept). */
+export type OverlayPosition = 'top-bar'
 
 /** Interview uses the same fields as a client call: what you can do, what you want, the job, and your terms. */
 export interface InterviewContext {
@@ -64,6 +65,8 @@ export interface SavedPeople {
   roles: string[]
   /** Details for each saved name, filled in the "Your details" form. */
   details: Record<string, Partial<PersonDetails>>
+  /** Skills the user wrote for each role, per meeting type ("client|Role"), so switching back brings them again. */
+  skills: Record<string, string>
 }
 
 export interface Settings {
@@ -100,6 +103,8 @@ export interface Settings {
   /** When a meeting ends, save everything said (and a summary) to Downloads\Meetings. */
   saveNotes: boolean
   overlayPosition: OverlayPosition
+  /** The meeting window stays exactly where it is: it cannot be moved or resized by accident. */
+  overlayPinned: boolean
   overlayOpacity: number
   hideFromScreenShare: boolean
   profile: Profile
