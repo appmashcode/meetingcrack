@@ -17,6 +17,7 @@ import type {
   PublicAccount,
   PublicState,
   Settings,
+  SystemInfo,
   SummaryRequest,
   SummaryResult,
   TranscribeRequest,
@@ -38,6 +39,13 @@ export interface Api {
   testProvider(id: BackupProviderId | 'local'): Promise<ApiResult<null>>
   installLocalStt(): Promise<void>
   installLocalLlm(): Promise<void>
+  /** First-run setup: downloads listening, then answers; resolves when done, paused or failed. */
+  installAllEngines(): Promise<void>
+  /** Stops the downloads; Resume goes on from where they stopped. */
+  pauseDownloads(): Promise<void>
+  systemInfo(): Promise<SystemInfo>
+  pickModelsFolder(): Promise<string | null>
+  openModelsFolder(): Promise<string>
   importFile(): Promise<ApiResult<ImportedFile | null>>
 
   transcribe(req: TranscribeRequest): Promise<ApiResult<TranscribeResult>>

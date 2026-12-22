@@ -546,7 +546,15 @@ export function useSession(
     if (statusRef.current === 'starting' || statusRef.current === 'listening') return null
     await flushSettings()
     const state = await window.api.getState()
-    if (!state.hasApiKey) return 'NO_KEY'
+    // A new computer has no Groq key: the AI downloaded to this computer is enough to start.
+    const s = state.settings
+    const installed = (st: typeof state.localStt): boolean => ['stopped', 'starting', 'ready'].includes(st.state)
+    const canListen = (s.localStt && installed(state.localStt)) || (s.groqStt && state.hasApiKey)
+    const canAnswer =
+      (s.backups.groq && state.hasApiKey) ||
+      (s.backups.local && installed(state.localLlm)) ||
+      state.providers.some((p) => p.configured && s.backups[p.id])
+    if (!canListen || !canAnswer) return 'NO_KEY'
     void window.api.warmup()
 
     setStatus('starting')

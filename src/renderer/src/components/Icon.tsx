@@ -36,6 +36,8 @@ const PATHS: Record<string, string> = {
   'fit-top': 'M4 4h16 M7 9h10v5H7z M12 20v-3 M9.5 18.5L12 16l2.5 2.5',
   image: 'M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5 M15 9h.01',
   paste: 'M9 4h6v3H9z M8 5H5v16h14V5h-3 M9 12h6 M9 16h4',
+  download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
+  drive: 'M3 7h18v10H3z M7 12h.01 M11 12h6',
   edit: 'M4 20h4L19 9l-4-4L4 16v4 M13 7l4 4',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',
   grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',

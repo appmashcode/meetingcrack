@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   clipboard,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -38,8 +39,10 @@ import {
   usableAccountKeys
 } from './store'
 import { onAiStatus } from './aiStatus'
-import { installLocalLlm, onLocalLlmStatus, refreshLocalLlm, startLocalLlm, stopLocalLlm } from './localLlm'
-import { installLocalStt, onLocalSttStatus, startLocalStt, stopLocalStt } from './whisper'
+import { getLocalLlmStatus, installLocalLlm, onLocalLlmStatus, refreshLocalLlm, startLocalLlm, stopLocalLlm } from './localLlm'
+import { getLocalSttStatus, installLocalStt, onLocalSttStatus, refreshLocalStt, startLocalStt, stopLocalStt } from './whisper'
+import { pauseDownloads, setModelsDir } from './localTools'
+import { systemInfo } from './system'
 
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -472,6 +475,13 @@ function registerIpc(): void {
     const before = getSettings().startWithWindows
     const wasPinned = getSettings().overlayPinned
     const saved = saveSettings(next)
+    // Another models folder: the engines look for their files there from now on.
+    if (setModelsDir(saved.modelsDir)) {
+      stopLocalStt()
+      if (!isLive) stopLocalLlm()
+      refreshLocalStt()
+      refreshLocalLlm()
+    }
     if (saved.overlayPinned !== wasPinned) {
       // Pinning keeps the current place for every meeting after this one too.
       if (saved.overlayPinned && isLive) rememberOverlay()
@@ -529,6 +539,30 @@ function registerIpc(): void {
   })
   ipcMain.handle('stt:install', () => {
     void installLocalStt()
+  })
+  // First-run setup: listening first, then answers. Resolves when both are done, paused or failed.
+  let installingAll: Promise<void> | null = null
+  ipcMain.handle('engines:install-all', () => {
+    installingAll ??= (async () => {
+      const done = (s: string): boolean => s === 'stopped' || s === 'ready' || s === 'starting'
+      if (!done(getLocalSttStatus().state)) await installLocalStt()
+      if (done(getLocalSttStatus().state) && !done(getLocalLlmStatus().state)) await installLocalLlm()
+    })().finally(() => (installingAll = null))
+    return installingAll
+  })
+  ipcMain.handle('engines:pause', () => pauseDownloads())
+  ipcMain.handle('system:info', () => systemInfo())
+  ipcMain.handle('models:pick-folder', async () => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Choose where to keep the AI models',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return res.canceled || !res.filePaths[0] ? null : res.filePaths[0]
+  })
+  ipcMain.handle('models:open', () => {
+    const dir = systemInfo().modelsDir
+    mkdirSync(dir, { recursive: true })
+    return shell.openPath(dir)
   })
   ipcMain.handle('file:import', () => importTextFile(win))
 
@@ -621,6 +655,8 @@ if (!app.requestSingleInstanceLock()) {
     loadDevEnv()
     importEnvAccounts()
     importEnvProviders()
+    // The folder the user chose for the AI models, before the engines look for their files.
+    setModelsDir(getSettings().modelsDir)
     // Speech-to-text on this computer: loaded while the window is open or listening (syncLocalStt).
     onLocalSttStatus(() => pushState())
     // The local AI (last backup) is only loaded during a live session.

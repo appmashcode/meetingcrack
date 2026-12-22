@@ -40,6 +40,8 @@ function enginePill(st: LocalEngineStatus, on: boolean, inUse: boolean, stoppedT
         text: st.progress !== undefined ? `Downloading ${Math.round(st.progress * 100)}%` : 'Installing…',
         title: st.message
       }
+    case 'paused':
+      return { kind: 'missing', text: `Paused ${Math.round((st.progress ?? 0) * 100)}%` }
     case 'starting':
       return { kind: 'loading', text: 'Loading…' }
     case 'stopped':
@@ -251,9 +253,9 @@ export function EngineSections({
   const setOn = (id: ProviderId, on: boolean): void => update({ backups: { ...s.backups, [id]: on } })
 
   const installButton = (st: LocalEngineStatus, on: boolean, size: string, install: () => void): ReactNode =>
-    on && (st.state === 'missing' || st.state === 'error') ? (
+    on && (st.state === 'missing' || st.state === 'error' || st.state === 'paused') ? (
       <button type="button" className="btn btn-primary btn-sm" onClick={install}>
-        {st.state === 'error' ? 'Try again' : `Install · ${size}`}
+        {st.state === 'error' ? 'Try again' : st.state === 'paused' ? 'Resume' : `Install · ${size}`}
       </button>
     ) : null
 

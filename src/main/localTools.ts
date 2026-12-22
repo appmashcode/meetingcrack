@@ -7,9 +7,22 @@ import { createWriteStream, existsSync, readdirSync, renameSync, rmSync, statSyn
 import { createServer } from 'node:net'
 import { join } from 'path'
 
-/** %LOCALAPPDATA%\BreakLanguageBarrier\<name>: big files stay out of the roaming profile. */
-export const toolsDir = (name: string): string =>
-  join(process.env.LOCALAPPDATA || app.getPath('userData'), 'BreakLanguageBarrier', name)
+/** %LOCALAPPDATA%\BreakLanguageBarrier: big files stay out of the roaming profile. */
+export const defaultModelsDir = (): string =>
+  join(process.env.LOCALAPPDATA || app.getPath('userData'), 'BreakLanguageBarrier')
+
+let chosenDir = ''
+/** Where the engines and models live: the folder the user chose, or the default one. */
+export const modelsDir = (): string => chosenDir || defaultModelsDir()
+/** Uses another folder for the engines and models; true when it changed. */
+export function setModelsDir(dir: string): boolean {
+  const next = dir.trim()
+  if (next === chosenDir) return false
+  chosenDir = next
+  return true
+}
+
+export const toolsDir = (name: string): string => join(modelsDir(), name)
 
 let gpuCache: boolean | null = null
 export function hasNvidiaGpu(): boolean {
@@ -50,19 +63,40 @@ export function freePort(): Promise<number> {
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-/** Downloads to dest (via a .part file), reporting bytes done and the total size. */
+// Pausing stops every running download; what was downloaded stays in its .part file.
+let downloads = new AbortController()
+export function pauseDownloads(): void {
+  downloads.abort()
+  downloads = new AbortController()
+}
+export const wasPaused = (err: unknown): boolean =>
+  err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message))
+
+/**
+ * Downloads to dest via a .part file, reporting bytes done and the total size. A .part file left
+ * by a pause, a lost connection or a closed app is continued where it stopped, not started again.
+ */
 export async function download(
   url: string,
   dest: string,
   onProgress: (done: number, total: number) => void
 ): Promise<void> {
-  const res = await net.fetch(url)
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}): ${url.split('/').pop()}`)
-  const total = Number(res.headers.get('content-length')) || 0
   const tmp = dest + '.part'
-  const out = createWriteStream(tmp)
+  const have = existsSync(tmp) ? statSync(tmp).size : 0
+  const res = await net.fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: downloads.signal })
+  // Asked to continue a file that is already complete.
+  if (res.status === 416 && have) {
+    renameSync(tmp, dest)
+    return
+  }
+  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}): ${url.split('/').pop()}`)
+  // 206: the server continues the file. 200: it sends it all again, so start over.
+  const start = res.status === 206 ? have : 0
+  const size = Number(res.headers.get('content-length')) || 0
+  const total = size ? size + start : 0
+  const out = createWriteStream(tmp, { flags: start ? 'a' : 'w' })
   const reader = res.body.getReader()
-  let done = 0
+  let done = start
   let reported = 0
   try {
     for (;;) {
@@ -79,7 +113,7 @@ export async function download(
   } finally {
     await new Promise<void>((r) => out.end(r))
   }
-  if (total && done < total) throw new Error('Download was cut off. Please try again.')
+  if (total && done < total) throw new Error('The download was cut off. Press Resume to go on from where it stopped.')
   renameSync(tmp, dest)
 }
 
@@ -117,5 +151,19 @@ export function runGently(pid: number | undefined): void {
     setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL)
   } catch {
     // Not allowed on this system: it just runs at normal priority.
+  }
+}
+
+/** Name and memory of the NVIDIA graphics card, or null. */
+export function gpuInfo(): { name: string; vramGB: number } | null {
+  try {
+    const r = spawnSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
+      timeout: 5000,
+      windowsHide: true
+    })
+    const [name, mib] = (r.stdout?.toString() ?? '').split('\n')[0].split(',').map((x) => x.trim())
+    return r.status === 0 && name ? { name, vramGB: Math.round((Number(mib) / 1024) * 10) / 10 } : null
+  } catch {
+    return null
   }
 }

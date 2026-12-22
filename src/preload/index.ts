@@ -23,6 +23,11 @@ const api: Api = {
   testProvider: (id) => ipcRenderer.invoke('provider:test', id),
   installLocalStt: () => ipcRenderer.invoke('stt:install'),
   installLocalLlm: () => ipcRenderer.invoke('llm:install'),
+  installAllEngines: () => ipcRenderer.invoke('engines:install-all'),
+  pauseDownloads: () => ipcRenderer.invoke('engines:pause'),
+  systemInfo: () => ipcRenderer.invoke('system:info'),
+  pickModelsFolder: () => ipcRenderer.invoke('models:pick-folder'),
+  openModelsFolder: () => ipcRenderer.invoke('models:open'),
   importFile: () => ipcRenderer.invoke('file:import'),
 
   transcribe: (req) => ipcRenderer.invoke('ai:transcribe', req),

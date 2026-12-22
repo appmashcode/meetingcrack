@@ -133,6 +133,8 @@ export const DEFAULT_SETTINGS: Settings = {
   saveNotes: true,
   overlayPosition: 'top-bar',
   overlayPinned: false,
+  modelsDir: '',
+  setupDone: false,
   overlayOpacity: 1,
   hideFromScreenShare: true,
   profile: { name: '', role: '' },
@@ -194,6 +196,9 @@ export function mergeSettings(saved: unknown): Settings {
       skills: texts(s.saved?.skills)
     },
     backups: { ...d.backups, ...(s.backups ?? {}) },
+    // A settings file from before the first-run setup existed means this computer is set up already.
+    setupDone: typeof s.setupDone === 'boolean' ? s.setupDone : Object.keys(s).length > 0,
+    modelsDir: typeof s.modelsDir === 'string' ? s.modelsDir : '',
     // Only the top bar is left; older "under the camera" / "right side" choices become it.
     overlayPosition: 'top-bar',
     overlayOpacity: Math.min(1, Math.max(MIN_OPACITY, Number(s.overlayOpacity) || d.overlayOpacity)),

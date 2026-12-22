@@ -220,6 +220,23 @@ export function SettingsPage({
             </Group>
           </Section>
 
+          <Section title="AI models">
+            <Group>
+              <SettingRow
+                icon="file"
+                title="AI models on this computer"
+                desc={`Saved in ${s.modelsDir || 'the default folder (your user profile)'}. Set up again to check this computer, download the models to another drive or finish a download.`}
+              >
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void window.api.openModelsFolder()}>
+                  Open folder
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => update({ setupDone: false })}>
+                  Set up again
+                </button>
+              </SettingRow>
+            </Group>
+          </Section>
+
           <Section title="After the meeting">
             <Group>
               <SettingRow

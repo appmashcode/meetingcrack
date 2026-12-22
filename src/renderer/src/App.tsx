@@ -4,6 +4,7 @@ import { Spinner } from './components/ui'
 import { useSession } from './hooks/useSession'
 import { LiveView } from './live/LiveView'
 import { SetupView, type SetupTab } from './setup/SetupView'
+import { FirstRun } from './setup/FirstRun'
 import { DEFAULT_SETTINGS } from '@shared/defaults'
 
 const EMPTY_STATE: PublicState = {
@@ -87,7 +88,7 @@ export default function App() {
     setStarting(false)
     if (err === 'NO_KEY') {
       setTab('settings')
-      setStartError('Save a Groq API key first.')
+      setStartError('No AI is ready yet. Download the AI models (Settings › AI models › Set up again).')
       return
     }
     if (err) {
@@ -124,6 +125,19 @@ export default function App() {
       <div className="boot">
         <Spinner />
       </div>
+    )
+  }
+
+  // First time on this computer: check it and download the AI models before anything else.
+  if (!state.settings.setupDone && view !== 'live') {
+    return (
+      <FirstRun
+        state={state}
+        save={async (patch) => {
+          updateSettings(patch)
+          await flushSettings()
+        }}
+      />
     )
   }
 

@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { copyFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type { LocalEngineStatus } from '@shared/types'
-import { download, findFile, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
+import { download, findFile, wasPaused, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
 import { whisperBinDir } from './whisper'
 
 const BUILD = 'b13548'
@@ -151,7 +151,9 @@ export async function installLocalLlm(): Promise<void> {
         gpu,
         model: '',
         message: `Downloading ${label}… ${mb(done)}${total ? ` / ${mb(total)}` : ''} MB`,
-        progress: total ? done / total : undefined
+        progress: total ? done / total : undefined,
+        done,
+        total
       })
     if (!existsSync(modelPath())) await download(MODEL_URL, modelPath(), progress('the AI model'))
     if (!serverExe()) {
@@ -175,7 +177,9 @@ export async function installLocalLlm(): Promise<void> {
     }
   } catch (err) {
     installing = false
-    setStatus({ state: 'error', message: err instanceof Error ? err.message : String(err), progress: undefined })
+    // Paused: what was downloaded stays and Resume goes on from there.
+    if (wasPaused(err)) setStatus({ state: 'paused', message: 'Paused' })
+    else setStatus({ state: 'error', message: err instanceof Error ? err.message : String(err) })
     return
   }
   installing = false

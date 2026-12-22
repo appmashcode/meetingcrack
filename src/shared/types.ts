@@ -105,6 +105,10 @@ export interface Settings {
   overlayPosition: OverlayPosition
   /** The meeting window stays exactly where it is: it cannot be moved or resized by accident. */
   overlayPinned: boolean
+  /** Folder for the local AI models; empty means the default one in the user profile. */
+  modelsDir: string
+  /** The first-run setup (system check, model download) was finished or skipped. */
+  setupDone: boolean
   overlayOpacity: number
   hideFromScreenShare: boolean
   profile: Profile
@@ -178,7 +182,7 @@ export interface PublicProvider {
   accountHint: string
 }
 
-export type LocalEngineState = 'missing' | 'installing' | 'stopped' | 'starting' | 'ready' | 'error'
+export type LocalEngineState = 'missing' | 'installing' | 'paused' | 'stopped' | 'starting' | 'ready' | 'error'
 
 /** A local engine running on this computer: Whisper (listening) or the local AI model (answers). */
 export interface LocalEngineStatus {
@@ -187,6 +191,9 @@ export interface LocalEngineStatus {
   message: string
   /** 0-1 while downloading. */
   progress?: number
+  /** Bytes of the current file downloaded so far, and its size. */
+  done?: number
+  total?: number
   gpu: boolean
   model: string
 }
@@ -337,4 +344,22 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 export interface ImportedFile {
   name: string
   text: string
+}
+
+/** This computer, for the first-run check and the choice of where the AI models go. */
+export interface SystemInfo {
+  os: string
+  /** Windows 10 or 11, 64-bit. */
+  osOk: boolean
+  ramGB: number
+  cpu: string
+  cores: number
+  gpu: { name: string; vramGB: number } | null
+  drives: { root: string; freeGB: number; totalGB: number }[]
+  /** Where the models go when no folder is chosen. */
+  defaultDir: string
+  /** Where they go now. */
+  modelsDir: string
+  /** Space the download needs on this computer (GPU or CPU build). */
+  needGB: number
 }

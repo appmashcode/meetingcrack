@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type { LocalEngineStatus } from '@shared/types'
 import type { TranscriptionOut } from './groq'
-import { download, findFile, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
+import { download, findFile, wasPaused, freePort, hasNvidiaGpu, mb, runGently, toolsDir, unzip, waitForHttp } from './localTools'
 
 const RELEASE = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907'
 const MODELS = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main'
@@ -130,6 +130,20 @@ export function stopLocalStt(): void {
   if (!installing) setStatus({ state: installedModel() ? 'stopped' : 'missing', message: '' })
 }
 
+/** Checks the disk again, e.g. after the models folder changed. */
+export function refreshLocalStt(): void {
+  if (proc || installing) return
+  const model = installedModel()
+  const ready = !!model && !!findFile(binDir(), 'whisper-server.exe')
+  setStatus({
+    state: ready ? 'stopped' : 'missing',
+    message: '',
+    progress: undefined,
+    gpu: ready ? !!findFile(binDir(), 'ggml-cuda.dll') && hasNvidiaGpu() : hasNvidiaGpu(),
+    model: ready ? model!.split(/[\\/]/).pop()!.replace(/^ggml-|\.bin$/g, '') : ''
+  })
+}
+
 /** Downloads whisper.cpp and a model, unpacks them and starts the server. */
 export async function installLocalStt(): Promise<void> {
   if (installing) return
@@ -161,7 +175,9 @@ export async function installLocalStt(): Promise<void> {
           gpu,
           model: '',
           message: `Downloading ${step.label}… ${mb(done)}${total ? ` / ${mb(total)}` : ''} MB`,
-          progress: total ? done / total : undefined
+          progress: total ? done / total : undefined,
+          done,
+          total
         })
       )
       if (step.dest.endsWith('.zip')) {
@@ -171,7 +187,9 @@ export async function installLocalStt(): Promise<void> {
     }
   } catch (err) {
     installing = false
-    setStatus({ state: 'error', message: err instanceof Error ? err.message : String(err), progress: undefined })
+    // Paused: what was downloaded stays and Resume goes on from there.
+    if (wasPaused(err)) setStatus({ state: 'paused', message: 'Paused' })
+    else setStatus({ state: 'error', message: err instanceof Error ? err.message : String(err) })
     return
   }
   installing = false
