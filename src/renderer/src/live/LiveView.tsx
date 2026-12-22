@@ -5,6 +5,7 @@ import type { Levels, Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { TitleBar } from '../components/TitleBar'
 import { formatDuration, tightestLimit, useNow } from '../lib/limits'
+import { AskBar } from './AskPanel'
 import { ComposerPanel } from './ComposerPanel'
 import { PhrasesPanel } from './PhrasesPanel'
 import { SuggestionCard } from './SuggestionCard'
@@ -226,6 +227,14 @@ export function LiveView({
         )}
         <LimitChip accounts={accounts} settings={settings} />
         <span className="live-actions no-drag">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void session.askClipboard()}
+            title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
+          >
+            <Icon name="paste" size={16} />
+          </button>
           <OpacityControl value={settings.overlayOpacity} onChange={(v) => onSettings({ overlayOpacity: v })} />
           {active ? (
             <>
@@ -250,7 +259,7 @@ export function LiveView({
             type="button"
             className="icon-btn"
             onClick={() => void session.runSummary()}
-            disabled={!session.lines.some((l) => l.text)}
+            disabled={!session.lines.some((l) => l.text) && !session.suggestions.some((s) => s.source)}
             title="Meeting summary"
           >
             <Icon name="doc" size={16} />
@@ -284,11 +293,7 @@ export function LiveView({
               </div>
               <div className="tab-body">
                 {tab === 'transcript' && (
-                  <TranscriptPanel
-                    lines={session.lines}
-                    activeLineId={activeLineId}
-                    onAnswer={(id) => session.answerLine(id)}
-                  />
+                  <TranscriptPanel lines={session.lines} activeLineId={activeLineId} onAnswer={session.answerLine} />
                 )}
                 {tab === 'say' && <ComposerPanel session={session} onCopy={copy} />}
                 {tab === 'phrases' && <PhrasesPanel onCopy={copy} />}
@@ -308,6 +313,8 @@ export function LiveView({
               <Icon name="up" size={15} />
             </button>
           )}
+          {/* Always on screen, next to the transcript: a pasted question is answered while listening goes on. */}
+          <AskBar askText={session.askText} askImage={session.askImage} askClipboard={session.askClipboard} />
         </div>
       </div>
 

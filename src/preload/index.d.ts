@@ -54,8 +54,12 @@ export interface Api {
   summary(req: SummaryRequest): Promise<ApiResult<SummaryResult>>
 
   copy(text: string): Promise<void>
-  /** Writes meeting notes to Downloads\Meetings; pass the earlier path to update the same file. */
-  saveNotes(req: { name: string; text: string; path?: string }): Promise<ApiResult<{ path: string }>>
+  /** Saves meeting notes as a PDF in Downloads\Meetings; pass the earlier path to update the same file. */
+  saveNotes(req: { name: string; html: string; path?: string }): Promise<ApiResult<{ path: string }>>
+  /** What was copied last: a screenshot (PNG as base64) or text. */
+  readClipboard(): Promise<{ kind: 'image'; png: string } | { kind: 'text'; text: string } | { kind: 'empty' }>
+  /** Reads the text in a screenshot with Windows' own OCR (offline). */
+  readImageText(pngBase64: string): Promise<ApiResult<{ text: string }>>
   /** Opens a saved notes file, or the Meetings folder when no path is given. */
   openNotes(path?: string): Promise<void>
   setLive(live: boolean): Promise<void>

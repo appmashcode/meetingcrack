@@ -44,7 +44,13 @@ export const HOTKEYS = [
   { keys: 'Ctrl + Shift + E', action: 'Explain the question', hint: 'In your own language', icon: 'help' },
   { keys: 'Ctrl + Shift + S', action: 'Simplify the answer', hint: 'Shorter, easier words', icon: 'feather' },
   { keys: 'Ctrl + Shift + L', action: 'Pause or resume listening', hint: 'The transcript stops while paused', icon: 'pause' },
-  { keys: 'Ctrl + Shift + H', action: 'Hide or show the window', hint: 'It keeps listening while hidden', icon: 'eye' }
+  { keys: 'Ctrl + Shift + H', action: 'Hide or show the window', hint: 'It keeps listening while hidden', icon: 'eye' },
+  {
+    keys: 'Ctrl + Shift + V',
+    action: 'Answer what you copied',
+    hint: 'A question you copied, or a screenshot (Win + Shift + S), from any app',
+    icon: 'copy'
+  }
 ]
 
 /** Development roles offered in "Your role", by group. */

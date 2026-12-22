@@ -13,13 +13,14 @@ import {
   Tray,
   type Rectangle
 } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { release } from 'os'
 import { dirname, join, resolve } from 'path'
 import { MIN_OPACITY } from '@shared/defaults'
 import type { AnswerRequest, BackupProviderId, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
 import { importTextFile } from './files'
+import { readImageText } from './ocr'
 import { probeLimits, setLimitHandler, setRateHandler, testKey } from './groq'
 import {
   addAccount,
@@ -391,7 +392,9 @@ const HOTKEYS: Record<string, HotkeyAction | 'toggle-window'> = {
   'CommandOrControl+Shift+E': 'explain',
   'CommandOrControl+Shift+S': 'simplify',
   'CommandOrControl+Shift+L': 'toggle-listening',
-  'CommandOrControl+Shift+H': 'toggle-window'
+  'CommandOrControl+Shift+H': 'toggle-window',
+  // Answer whatever was copied (a question or a screenshot), even from another app.
+  'CommandOrControl+Shift+V': 'paste'
 }
 
 // ---------- meeting notes ----------
@@ -399,23 +402,48 @@ const HOTKEYS: Record<string, HotkeyAction | 'toggle-window'> = {
 const notesDir = (): string => join(app.getPath('downloads'), 'Meetings')
 const isInNotes = (path: string): boolean => dirname(resolve(path)) === resolve(notesDir())
 
-/** Saves the notes as a text file; the same file is updated when the summary arrives. */
-function saveNotes(req: { name?: string; text?: string; path?: string }): { ok: true; data: { path: string } } | { ok: false; error: string } {
+/** A free file name in the Meetings folder: "name.pdf", or "name (2).pdf" when taken. */
+function freeNotesPath(name: string): string {
+  // Characters Windows does not allow in a file name are dropped.
+  const base = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Meeting'
+  let path = join(notesDir(), `${base}.pdf`)
+  for (let n = 2; existsSync(path); n++) path = join(notesDir(), `${base} (${n}).pdf`)
+  return path
+}
+
+/** Prints the notes page to a PDF in Downloads\Meetings; the same file is updated when the summary arrives. */
+async function saveNotes(req: {
+  name?: string
+  html?: string
+  path?: string
+}): Promise<{ ok: true; data: { path: string } } | { ok: false; error: string }> {
+  // An offscreen page that only holds the notes: no scripts, nothing from the internet.
+  const page = new BrowserWindow({
+    show: false,
+    webPreferences: { javascript: false, sandbox: true }
+  })
+  // A file, not a data: URL, so even a very long meeting fits.
+  const pageFile = join(app.getPath('temp'), `meeting-notes-${Date.now()}.html`)
   try {
-    const dir = notesDir()
-    mkdirSync(dir, { recursive: true })
-    let path = req.path && isInNotes(req.path) ? resolve(req.path) : ''
-    if (!path) {
-      // Characters Windows does not allow in a file name are dropped.
-      const base = String(req.name ?? 'Meeting').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Meeting'
-      path = join(dir, `${base}.txt`)
-      for (let n = 2; existsSync(path); n++) path = join(dir, `${base} (${n}).txt`)
+    mkdirSync(notesDir(), { recursive: true })
+    page.webContents.on('will-navigate', (e) => e.preventDefault())
+    writeFileSync(pageFile, String(req.html ?? ''), 'utf8')
+    await page.loadFile(pageFile)
+    const pdf = await page.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true })
+    let path = req.path && isInNotes(req.path) ? resolve(req.path) : freeNotesPath(String(req.name ?? 'Meeting'))
+    try {
+      writeFileSync(path, pdf)
+    } catch {
+      // The earlier file is open in a PDF reader that locks it: save the full version beside it.
+      path = freeNotesPath(String(req.name ?? 'Meeting'))
+      writeFileSync(path, pdf)
     }
-    // A BOM so Notepad and Word read Urdu and other languages correctly.
-    writeFileSync(path, '\ufeff' + String(req.text ?? '').replace(/\r?\n/g, '\r\n'), 'utf8')
     return { ok: true, data: { path } }
   } catch (err) {
     return { ok: false, error: `Could not save the meeting notes: ${err instanceof Error ? err.message : String(err)}` }
+  } finally {
+    page.destroy()
+    rmSync(pageFile, { force: true })
   }
 }
 
@@ -524,6 +552,21 @@ function registerIpc(): void {
   ipcMain.handle('ai:summary', (_e, req) => ai.summarize(req))
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
+  // What was copied last: a screenshot wins over text, because Win+Shift+S puts only an image there.
+  ipcMain.handle('clipboard:read', () => {
+    const image = clipboard.readImage()
+    if (!image.isEmpty()) return { kind: 'image', png: image.toPNG().toString('base64') }
+    const text = clipboard.readText().trim()
+    return text ? { kind: 'text', text } : { kind: 'empty' }
+  })
+  ipcMain.handle('ocr:read', async (_e, pngBase64: string) => {
+    try {
+      const text = await readImageText(Buffer.from(String(pngBase64 ?? ''), 'base64'))
+      return { ok: true, data: { text } }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
   ipcMain.handle('notes:save', (_e, req: { name?: string; text?: string; path?: string }) => saveNotes(req))
   ipcMain.handle('notes:open', (_e, path?: string) => {
     const dir = notesDir()

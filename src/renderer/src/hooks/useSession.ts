@@ -26,6 +26,8 @@ export interface Suggestion {
   lineId?: string
   question: string
   questionMeaning?: string
+  /** Set when the question was pasted in rather than heard. */
+  source?: 'pasted' | 'screenshot'
   language: string
   length: AnswerLength
   style: AnswerStyle
@@ -98,6 +100,8 @@ export function useSession(
   const [toasts, setToasts] = useState<Toast[]>([])
   const [notesPath, setNotesPath] = useState<string | null>(null)
   const notesPathRef = useRef<string | null>(null)
+  // Streamed answer pieces waiting for the next screen frame, by suggestion id.
+  const pendingDeltas = useRef(new Map<string, string>())
   const startedAtRef = useRef(Date.now())
 
   const statusRef = useRef<SessionStatus>('idle')
@@ -146,7 +150,8 @@ export function useSession(
     setActiveIndex(i)
   }, [])
 
-  const toast = useCallback((message: string, action?: Toast['action']) => {
+  /** Shows a short message; returns its id so it can be taken away early. */
+  const toast = useCallback((message: string, action?: Toast['action']): string | undefined => {
     const now = Date.now()
     // Rate-limit errors can fire for every utterance; show each message once in a while.
     if (lastToast.current.message === message && now - lastToast.current.at < 8000) return
@@ -154,6 +159,7 @@ export function useSession(
     const id = uid()
     setToasts((prev) => [...prev.slice(-2), { id, message, action }])
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), action ? 12000 : 7000)
+    return id
   }, [])
 
   // Tell the user when a used-up Groq account was swapped for another.
@@ -202,6 +208,7 @@ export function useSession(
       if (previous && streamOwners.current.has(previous)) void window.api.cancelAnswer(previous)
       answerTokens.current.set(id, token)
       streamOwners.current.set(token, id)
+      pendingDeltas.current.delete(id) // pieces of the answer this one replaces
       patchSuggestion(id, { status: 'loading', error: undefined, result: undefined, extrasLoading: false })
       const res = await window.api.answer({
         streamId: token,
@@ -214,6 +221,8 @@ export function useSession(
       })
       streamOwners.current.delete(token)
       if (answerTokens.current.get(id) !== token) return // a newer request replaced this one
+      // The full answer is set below: pieces still waiting for a frame would repeat its end.
+      pendingDeltas.current.delete(id)
       if (!res.ok) {
         patchSuggestion(id, { status: 'error', error: res.error })
         toast(res.error)
@@ -236,38 +245,44 @@ export function useSession(
     [history, patchSuggestion, toast]
   )
 
-  // Streamed answer pieces arrive here and are appended to their suggestion.
-  useEffect(
-    () =>
-      window.api.onAnswerDelta(({ streamId, text }) => {
-        const id = streamOwners.current.get(streamId)
-        if (!id || answerTokens.current.get(id) !== streamId) return
-        setSuggestions((prev) =>
-          prev.map((s) =>
-            s.id === id
-              ? {
-                  ...s,
-                  result: {
-                    answer: (s.result?.answer ?? '') + text,
-                    meaning: '',
-                    pronunciation: []
-                  }
-                }
-              : s
-          )
+  // Streamed answer pieces arrive here. Pieces that arrive within one screen frame are added
+  // together, so a fast stream redraws at most once per frame instead of once per word.
+  useEffect(() => {
+    const pending = pendingDeltas.current
+    let frame = 0
+    const flush = (): void => {
+      frame = 0
+      const add = new Map(pending)
+      pending.clear()
+      setSuggestions((prev) =>
+        prev.map((s) =>
+          add.has(s.id)
+            ? { ...s, result: { answer: (s.result?.answer ?? '') + add.get(s.id), meaning: '', pronunciation: [] } }
+            : s
         )
-      }),
-    [setSuggestions]
-  )
+      )
+    }
+    const off = window.api.onAnswerDelta(({ streamId, text }) => {
+      const id = streamOwners.current.get(streamId)
+      if (!id || answerTokens.current.get(id) !== streamId) return
+      pending.set(id, (pending.get(id) ?? '') + text)
+      if (!frame) frame = requestAnimationFrame(flush)
+    })
+    return () => {
+      off()
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [setSuggestions])
 
   const createSuggestion = useCallback(
-    (question: string, language: string, lineId?: string, questionMeaning?: string): string => {
+    (question: string, language: string, lineId?: string, questionMeaning?: string, source?: Suggestion['source']): string => {
       const s = settingsRef.current
       const sug: Suggestion = {
         id: uid(),
         lineId,
         question,
         questionMeaning,
+        source,
         language,
         length: s.answerLength,
         style: s.answerStyle,
@@ -314,6 +329,47 @@ export function useSession(
     },
     [createSuggestion, meetingLanguage, setActive, toast]
   )
+
+  // ---------- pasted questions ----------
+  /** Answers a question that was pasted (copied from chat, a test page, an email…). */
+  const askText = useCallback(
+    (text: string, source: Suggestion['source'] = 'pasted'): string | null => {
+      const question = text.replace(/\s+\n/g, '\n').trim().slice(0, 4000)
+      if (!question) return null
+      return createSuggestion(question, meetingLanguage(), undefined, undefined, source)
+    },
+    [createSuggestion, meetingLanguage]
+  )
+
+  /** Reads a screenshot with Windows' own OCR (offline, under a second), then answers it. */
+  const askImage = useCallback(
+    async (pngBase64: string): Promise<void> => {
+      const reading = toast('Reading the screenshot…')
+      const res = await window.api.readImageText(pngBase64)
+      if (reading) setToasts((prev) => prev.filter((t) => t.id !== reading))
+      if (!res.ok) {
+        toast(res.error)
+        return
+      }
+      if (!res.data.text.trim()) {
+        toast('No text found in the screenshot. Try a closer, clearer one.')
+        return
+      }
+      askText(res.data.text, 'screenshot')
+    },
+    [askText, toast]
+  )
+
+  /** Ctrl+Shift+V or the Paste button: answers whatever was copied last, text or screenshot. */
+  const askClipboard = useCallback(async (): Promise<void> => {
+    const clip = await window.api.readClipboard()
+    if (clip.kind === 'image') return askImage(clip.png)
+    if (clip.kind === 'text') {
+      askText(clip.text)
+      return
+    }
+    toast('Copy a question or take a screenshot (Win + Shift + S) first.')
+  }, [askImage, askText, toast])
 
   const activeSuggestion = (): Suggestion | undefined => suggestionsRef.current[activeRef.current]
 
@@ -519,8 +575,11 @@ export function useSession(
 
   const stop = useCallback(async () => {
     await stopCaptures()
-    setStatus(linesRef.current.length ? 'stopped' : 'idle')
-    if (settingsRef.current.saveNotes && linesRef.current.some((l) => l.text.trim())) void saveNotesRef.current()
+    // Something to keep: lines that were heard, or questions that were pasted in.
+    const said = linesRef.current.some((l) => l.text.trim())
+    const pasted = suggestionsRef.current.some((s) => s.source)
+    setStatus(said || pasted ? 'stopped' : 'idle')
+    if (settingsRef.current.saveNotes && (said || pasted)) void saveNotesRef.current()
   }, [setStatus, stopCaptures])
 
   const togglePause = useCallback(() => {
@@ -563,6 +622,12 @@ export function useSession(
     const all = linesRef.current
       .filter((l) => l.text)
       .map((l) => ({ speaker: l.speaker, text: l.text }))
+    // Pasted questions (and the answers given) are part of the meeting too.
+    for (const s of suggestionsRef.current) {
+      if (!s.source) continue
+      all.push({ speaker: 'them', text: s.question })
+      if (s.result?.answer) all.push({ speaker: 'you', text: s.result.answer })
+    }
     const res = await window.api.summary({ history: all, language: meetingLanguage() })
     setSummary(res.ok ? { status: 'done', data: res.data } : { status: 'error', error: res.error })
     return res.ok ? res.data : res.error
@@ -575,7 +640,7 @@ export function useSession(
   const saveMeetingNotes = async (): Promise<void> => {
     const endedAt = Date.now()
     const write = async (extra: Parameters<typeof buildNotes>[0]['summary'] | string | undefined): Promise<string | null> => {
-      const text = buildNotes({
+      const html = buildNotes({
         settings: settingsRef.current,
         startedAt: startedAtRef.current,
         endedAt,
@@ -586,7 +651,7 @@ export function useSession(
       })
       const res = await window.api.saveNotes({
         name: notesName(startedAtRef.current, settingsRef.current),
-        text,
+        html,
         path: notesPathRef.current ?? undefined
       })
       if (!res.ok) {
@@ -598,7 +663,7 @@ export function useSession(
       return res.data.path
     }
     const path = await write(undefined)
-    if (path) toast('Meeting notes saved in Downloads › Meetings', { label: 'Open', run: () => void window.api.openNotes(path) })
+    if (path) toast('Meeting notes (PDF) saved in Downloads › Meetings', { label: 'Open', run: () => void window.api.openNotes(path) })
     const summary = await runSummary()
     await write(summary)
   }
@@ -651,6 +716,9 @@ export function useSession(
     toasts,
     readLevels,
     notesPath,
+    askText,
+    askImage,
+    askClipboard,
     meetingLanguage,
     start,
     stop,

@@ -324,7 +324,7 @@ export interface SummaryResult {
   actionItems: string[]
 }
 
-export type HotkeyAction = 'answer' | 'explain' | 'simplify' | 'toggle-listening'
+export type HotkeyAction = 'answer' | 'explain' | 'simplify' | 'toggle-listening' | 'paste'
 
 /** Every AI call resolves to this so errors reach the UI as readable text. */
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }

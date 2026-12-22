@@ -32,6 +32,8 @@ const PATHS: Record<string, string> = {
   doc: 'M7 3h10v18H7z M10 8h4 M10 12h4 M10 16h2',
   up: 'M6 15l6-6 6 6',
   plus: 'M12 5v14 M5 12h14',
+  image: 'M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5 M15 9h.01',
+  paste: 'M9 4h6v3H9z M8 5H5v16h14V5h-3 M9 12h6 M9 16h4',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',
   grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
   down: 'M6 9l6 6 6-6',

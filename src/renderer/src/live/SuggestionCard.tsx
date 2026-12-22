@@ -38,10 +38,25 @@ export function SuggestionCard({ session }: { session: Session }) {
         <p className="empty-text">
           {listening ? 'When you are asked a question, the answer appears here right away.' : 'Go back to setup to start again.'}
         </p>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => session.answerLine()}>
-          <Icon name="sparkle" size={14} /> Answer now
-        </button>
-        <span className="kbd-hint">Ctrl + Shift + Space</span>
+        <div className="empty-actions">
+          <span className="empty-action">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => session.answerLine()}>
+              <Icon name="sparkle" size={14} /> Answer now
+            </button>
+            <span className="kbd-hint">Ctrl + Shift + Space</span>
+          </span>
+          <span className="empty-action">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void session.askClipboard()}
+              title="Copy a question, or take a screenshot with Win + Shift + S, then press this"
+            >
+              <Icon name="paste" size={14} /> Paste question or screenshot
+            </button>
+            <span className="kbd-hint">Ctrl + Shift + V</span>
+          </span>
+        </div>
       </section>
     )
   }
@@ -53,7 +68,15 @@ export function SuggestionCard({ session }: { session: Session }) {
     <section className="suggestion">
       <div className="sug-q">
         <div className="q-body">
-          <p className="q-text">{sug.question}</p>
+          <p className="q-text" title={sug.source ? sug.question : undefined}>
+            {sug.source && (
+              <span className="q-source">
+                <Icon name={sug.source === 'screenshot' ? 'image' : 'copy'} size={11} />
+                {sug.source === 'screenshot' ? 'Screenshot' : 'Pasted'}
+              </span>
+            )}
+            {sug.question}
+          </p>
           {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
         </div>
         {suggestions.length > 1 && (

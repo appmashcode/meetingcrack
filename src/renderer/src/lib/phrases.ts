@@ -7,19 +7,45 @@ const FILLERS: Record<string, string[]> = {
     'Let me think about that for a second.',
     'Good question. So,',
     'Sure, let me explain.',
-    "Yes, that's something I have worked on."
+    "Yes, that's something I have worked on.",
+    "That's an interesting one.",
+    'Right, so the way I see it,',
+    'Okay, let me walk you through it.',
+    "Sure. So, from my experience,",
+    "Good point. Let me answer that.",
+    "Yes, I'm glad you asked that.",
+    'Absolutely. So,',
+    'Let me put it simply.',
+    "That's a fair question.",
+    'Okay, so here is how I would approach it.'
   ],
-  Arabic: ['سؤال جيد.', 'دعني أفكر للحظة.', 'بالتأكيد، دعني أوضح.'],
-  German: ['Gute Frage.', 'Lassen Sie mich kurz nachdenken.', 'Ja, gerne erkläre ich das.'],
-  French: ['Bonne question.', 'Laissez-moi réfléchir une seconde.', 'Bien sûr, je vous explique.'],
-  Spanish: ['Buena pregunta.', 'Déjeme pensar un segundo.', 'Claro, le explico.'],
-  Portuguese: ['Boa pergunta.', 'Deixe-me pensar um segundo.', 'Claro, vou explicar.'],
-  Turkish: ['Güzel soru.', 'Bir saniye düşüneyim.', 'Tabii, açıklayayım.']
+  Arabic: ['سؤال جيد.', 'دعني أفكر للحظة.', 'بالتأكيد، دعني أوضح.', 'نقطة مهمة.', 'حسنًا، سأشرح لك.'],
+  German: ['Gute Frage.', 'Lassen Sie mich kurz nachdenken.', 'Ja, gerne erkläre ich das.', 'Interessante Frage.', 'Also, kurz gesagt,'],
+  French: ['Bonne question.', 'Laissez-moi réfléchir une seconde.', 'Bien sûr, je vous explique.', 'Question intéressante.', 'Alors, en bref,'],
+  Spanish: ['Buena pregunta.', 'Déjeme pensar un segundo.', 'Claro, le explico.', 'Interesante pregunta.', 'Bueno, en resumen,'],
+  Portuguese: ['Boa pergunta.', 'Deixe-me pensar um segundo.', 'Claro, vou explicar.', 'Pergunta interessante.', 'Bom, resumindo,'],
+  Turkish: ['Güzel soru.', 'Bir saniye düşüneyim.', 'Tabii, açıklayayım.', 'İlginç bir soru.', 'Kısaca şöyle,']
 }
+
+// Each language deals its fillers from a shuffled pile: every one is used once before any
+// comes back, and a new pile never starts with the one just shown.
+const piles = new Map<string, string[]>()
+let last = ''
 
 export function randomFiller(language: string): string {
   const list = FILLERS[language] ?? FILLERS.English
-  return list[Math.floor(Math.random() * list.length)]
+  let pile = piles.get(language)
+  if (!pile?.length) {
+    pile = [...list]
+    for (let i = pile.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[pile[i], pile[j]] = [pile[j], pile[i]]
+    }
+    if (pile.length > 1 && pile[pile.length - 1] === last) pile.unshift(pile.pop()!)
+    piles.set(language, pile)
+  }
+  last = pile.pop()!
+  return last
 }
 
 export interface PhraseGroup {

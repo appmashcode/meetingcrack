@@ -62,6 +62,8 @@ export function refreshLocalLlm(): void {
 
 /** Loads the model into memory. Safe to call more than once. */
 export function startLocalLlm(): Promise<void> {
+  // Still loading: callers wait for the same load instead of finding it "not ready".
+  if (starting) return starting
   if (proc || installing || !installed()) return Promise.resolve()
   starting ??= start().finally(() => {
     starting = null

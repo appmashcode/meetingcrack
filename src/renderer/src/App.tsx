@@ -108,6 +108,7 @@ export default function App() {
     if (action === 'answer') session.answerLine()
     else if (action === 'explain') void session.explain()
     else if (action === 'simplify') session.simplify()
+    else if (action === 'paste') void session.askClipboard()
   }
   useEffect(() => window.api.onHotkey((a) => hotkeyRef.current(a)), [])
 

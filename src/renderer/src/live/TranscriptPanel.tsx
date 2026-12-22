@@ -1,9 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { LiveLine } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
 
-export function TranscriptPanel({
+/**
+ * Memoised: it redraws only when a line or the highlighted line changes, not on every piece of
+ * a streaming answer, so a long meeting stays smooth.
+ */
+export const TranscriptPanel = memo(function TranscriptPanel({
   lines,
   activeLineId,
   onAnswer
@@ -60,4 +64,4 @@ export function TranscriptPanel({
       ))}
     </div>
   )
-}
+})

@@ -33,6 +33,16 @@ They are only active during a live session, so they never take over other apps' 
 | `Ctrl+Shift+S` | Simplify the answer |
 | `Ctrl+Shift+L` | Pause / resume listening |
 | `Ctrl+Shift+H` | Hide / show the window |
+| `Ctrl+Shift+V` | Answer what you copied: a question, or a screenshot (`Win+Shift+S`) |
+
+### Asking by paste
+
+A question does not have to be spoken. Copy it from a chat, a test page or an email, or take a
+screenshot with `Win+Shift+S`, then press `Ctrl+Shift+V` from any app, or use the paste button in
+the meeting window's title bar. The ask bar under the transcript is always on screen: type or
+paste a question, paste a screenshot or drop an image, and press Enter. Listening goes on while
+it is answered. Screenshots are read with the OCR built into Windows, offline and
+in under a second, so any answer engine (the local AI included) can answer them.
 
 ## Running the app
 

@@ -41,7 +41,7 @@ import {
   summaryPrompt
 } from './prompts'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
-import { getLocalLlmStatus, localLlmBase, localLlmReady } from './localLlm'
+import { getLocalLlmStatus, localLlmBase, localLlmReady, startLocalLlm } from './localLlm'
 import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
 import { localSttReady, startLocalStt, transcribeLocal } from './whisper'
 
@@ -124,7 +124,12 @@ async function withFallback<T>(
   run: (t: Target) => Promise<T>,
   started: () => boolean = () => false
 ): Promise<T> {
-  const list = targets(model, role)
+  let list = targets(model, role)
+  // Only the local AI is on and it is still loading (the first seconds of a meeting): wait for it.
+  if (!list.length && getSettings().backups.local && getLocalLlmStatus().state === 'starting') {
+    await startLocalLlm()
+    list = targets(model, role)
+  }
   if (!list.length) {
     const s = getSettings()
     const local = getLocalLlmStatus()

@@ -231,7 +231,7 @@ export function SettingsPage({
               <SettingRow
                 icon="doc"
                 title="Save meeting notes"
-                desc="When you press Stop, a file with a summary, the questions and everything that was said is saved in Downloads › Meetings."
+                desc="When you press Stop, a PDF with a summary, the questions and everything that was said is saved in Downloads › Meetings."
               >
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void window.api.openNotes()}>
                   Open folder
