@@ -43,7 +43,9 @@ import {
   explainPrompt,
   skillsPrompt,
   extrasPrompt,
+  customInstructions,
   preparePrompt,
+  spokenWords,
   readyAnswerPrompt,
   storyPrompt,
   summaryPrompt
@@ -562,7 +564,7 @@ export function writeReadyAnswer(req: ReadyAnswerRequest): Promise<ApiResult<str
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
-      { temperature: 0.3, maxTokens: 400 }
+      { temperature: 0.3, maxTokens: 600 }
     )
     const text = str(r.text)
     if (!text) throw new Error('The AI returned nothing. Please try again.')
@@ -620,7 +622,7 @@ export function prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAns
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
-      { temperature: 0.25, maxTokens: 260 * (questions.length || count) }
+      { temperature: 0.25, maxTokens: 320 * (questions.length || count) }
     )
     const items = (Array.isArray(r.items) ? r.items : [])
       .map((x) => ({ question: str(x?.question), answer: str(x?.answer).replace(/^["“]|["”]$/g, '') }))
@@ -628,6 +630,15 @@ export function prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAns
     // Answers to given questions keep the user's own wording of the question.
     const out = questions.length ? questions.map((q, i) => ({ question: q, answer: items[i]?.answer ?? '' })).filter((x) => x.answer) : items
     if (!out.length) throw new Error('The AI returned nothing. Please try again.')
+    // Written five at a time, a long introduction the user asked for comes out cut short: write
+    // that one again on its own, where the model keeps to the length.
+    const want = spokenWords(customInstructions(s))
+    const intro = /\b(yourself|introduce|introduction|about you)\b/i
+    const short = want && out.findIndex((x) => intro.test(x.question) && x.answer.split(/\s+/).length < want.min * 0.85)
+    if (want && typeof short === 'number' && short >= 0 && questions.length !== 1) {
+      const again = await prepare({ count: 1, skip: [], questions: [out[short].question] })
+      if (again.ok && again.data[0]) out[short] = { ...out[short], answer: again.data[0].answer }
+    }
     return out.slice(0, questions.length || count)
   })
 }

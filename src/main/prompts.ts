@@ -31,6 +31,40 @@ const LENGTH_RULES: Record<AnswerLength, string> = {
   long: '5-7 sentences, about 90-140 words.'
 }
 
+const WORDS_PER_MINUTE = 130
+
+/** The custom instructions of the current meeting type. */
+const customOf = (s: Settings): string => (s.mode === 'standup' ? s.contexts.standup.custom : s.contexts[s.mode].custom) ?? ''
+
+/**
+ * A speaking time the user asked for in their own instructions ("45–60 seconds", "about 2
+ * minutes"), turned into words, so the model does not have to guess how long that is.
+ */
+export function spokenWords(custom: string): { min: number; max: number } | null {
+  const m = custom.match(/(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?))?\s*(seconds?|secs?|minutes?|mins?)\b/i)
+  if (!m) return null
+  const unit = /^m/i.test(m[3]) ? 60 : 1
+  const lo = Number(m[1]) * unit
+  const hi = Number(m[2] ?? m[1]) * unit
+  if (!lo || hi > 600) return null
+  return { min: Math.round((lo * WORDS_PER_MINUTE) / 60), max: Math.round((hi * WORDS_PER_MINUTE) / 60) }
+}
+
+/** The custom instructions of a meeting type, for code outside this file. */
+export const customInstructions = (s: Settings): string => customOf(s)
+
+export function spokenLengthRule(custom: string): string {
+  const m = custom.match(/(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?))?\s*(seconds?|secs?|minutes?|mins?)\b/i)
+  if (!m) return ''
+  const unit = /^m/i.test(m[3]) ? 60 : 1
+  const lo = Number(m[1]) * unit
+  const hi = Number(m[2] ?? m[1]) * unit
+  if (!lo || hi > 600) return ''
+  const words = (sec: number): number => Math.round((sec * WORDS_PER_MINUTE) / 60 / 5) * 5
+  const range = lo === hi ? `about ${words(lo)} words` : `at least ${words(lo)} and at most ${words(hi)} words`
+  return `The user's custom instructions ask for ${m[0].trim()} of speaking: that is ${range}. Give that length to the answers the instruction is about (for example an introduction), even when it is much longer than the length rule, and count the words; other answers keep the length rule.`
+}
+
 const STYLE_RULES: Record<AnswerStyle, string> = {
   simple:
     'Simple English: only the most common everyday words, sentences of at most 12 words, no jargon unless the question used it (B1 level).',
@@ -169,7 +203,7 @@ Rules:
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
 - ${MODE_RULES[s.mode]}
-- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
 Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.
 
@@ -349,6 +383,8 @@ export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[
     `You help ${req.name || 'the user'}, a non-native speaker, get ready for interviews and client calls.`,
     READY_TASKS[req.key],
     'Rules:',
+    "- The user's own instructions below come first: when they say how an answer should be (length, tone, what to highlight), follow them.",
+    req.key === 'about' && spokenLengthRule(customOf(s)) ? `- ${spokenLengthRule(customOf(s))}` : '',
     '- What the user will SAY: first person, simple spoken English, plain sentences, no lists or markdown.',
     '- Base it on the facts given below. Never invent employers, clients, products, years, numbers or tools.',
     '- No claims the facts do not make: nothing like "never failed", "under heavy load", "praised by the client" or "led the team" unless it is written below. A story keeps its own project; do not mix two stories.',
@@ -367,6 +403,7 @@ export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[
     facts.length ? `Details:\n${facts.join('\n')}` : 'Details: (none)',
     c?.skills.trim() ? `Skills and portfolio:\n${clip(c.skills, 3000)}` : '',
     stories.length ? `Stories from their work:\n${stories.map((t) => `- ${clip(t, 400)}`).join('\n')}` : '',
+    customOf(s).trim() ? `Their own instructions for answers (follow them):\n${clip(customOf(s), 1500)}` : '',
     current ? `Their version:\n${clip(current, 1500)}` : ''
   ]
     .filter(Boolean)
@@ -395,7 +432,7 @@ Rules for each answer:
 - A question about past work (a project, a challenge, a result) uses a story or project from the CONTEXT. When none fits, keep the answer general and put placeholders where the real facts go, such as [project name], [what you built], [result, e.g. 30% faster].
 - Name only tools and technologies listed in the CONTEXT.
 - ${MODE_RULES[s.mode]}
-- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first.
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length or the style, follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
 Return only JSON: {"items": [{"question": "...", "answer": "..."}]}
 
