@@ -301,22 +301,13 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     '2. Parts the user already wrote: they are true and stay as they are; what you write must fit them.',
     "3. The user's details (who they are, their skills and experience).",
     'Rules:',
-    '- Never invent employers, clients, products, numbers, percentages, dates or results. Name only tools and technologies found in the sources above.',
-    '- Where a real fact is needed and the sources do not give it, write a short placeholder in square brackets, such as [company name], [what the app did] or [result: how much faster].',
-    notes.trim() || kept.some((k) => k !== 'title')
-      ? ''
-      : [
-          '- There are no notes: you know the skills the user has, but nothing about a real event. So write a story frame for the user to complete:',
-          '  - situation: put the place and the problem in brackets, such as "At [company or project], [the problem we had].",',
-          '  - action: the steps, naming only skills from the details, with [what exactly you built] where a detail is needed,',
-          '  - result: in brackets, such as [result, e.g. pages loaded faster or fewer bugs].',
-          '- Do not add dates, places, remote work, team reactions or outcomes such as "on schedule" or "no incidents".'
-        ].join('\n'),
-    '- The result (what changed, numbers, how people reacted) must come from the notes or the parts already written. When they do not give it, the result is a placeholder in brackets, such as [result, e.g. pages loaded faster].',
+    '- Write a complete, ready-to-say story with no square brackets and no blanks. Fill every gap from the details yourself:',
+    '  - the place: the current company from the details (or "as a freelancer" when that is what they are), or else "a client project" or "one of my projects",',
+    '  - the work: what someone with the user\'s job title and skills builds, using their portfolio, experience and other details,',
+    '  - the result: the kind of change that work brings (pages load faster, fewer bugs, less manual work, a feature users liked).',
+    '- Never invent company or client names, exact numbers, percentages or dates: when the sources do not give them, say it in general words instead ("much faster", "a few months").',
+    '- Name only tools and technologies found in the sources, and pick one: never "X or Y".',
     '- Stay inside this one story: same project, same problem as the parts already written.',
-    write.length === 1 && write[0] === 'result' && !notes.trim()
-      ? '- There are no notes, so unless the parts already written say what changed, return only a placeholder for the result, such as [result, e.g. pages loaded faster].'
-      : '',
     others.length && write.length > 1 ? `- The user already has these stories, so pick a different example: ${others.map((t) => clip(t, 80)).join('; ')}.` : '',
     '- Plain sentences, no lists or markdown.',
     `Return only JSON with these keys: {${write.map((k) => `"${k}": "..."`).join(', ')}}`
@@ -341,7 +332,7 @@ const READY_TASKS: Record<ReadyAnswerRequest['key'], string> = {
   strengths:
     'Write the answer to "What are your strengths?": 2-3 strengths, each with a short proof from the details (a skill, a story, a tool), in 3-4 sentences.',
   whyChange:
-    'Write the answer to "Why are you looking for a change?": 2-3 sentences. Positive and forward-looking: growth, bigger or new kinds of work, using their skills more. Never negative about the current or last employer, and no personal reasons (money, problems) unless the user wrote them.'
+    'Write the answer to "Why are you looking for a change?" (also asked as "Why did you leave?"): 2-3 sentences. First read "Current company" and "Notice period": when they show the user has already left (words like previously, former, ex-, left, or an immediate start), start with that fact plainly, with the company and when they left if given, such as "I left Crowdbotics in November 2026, and now I am looking for…"; when they are still there, say why they want to move on. Then the next step they want. Positive and forward-looking: growth, bigger or new kinds of work, using their skills more. Never negative about the current or last employer, and no personal reasons (money, problems) unless the user wrote them.'
 }
 
 /** A "Ready answers" box of "Your details", from the rest of the form, the skills and the stories. */
@@ -359,9 +350,10 @@ export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[
     READY_TASKS[req.key],
     'Rules:',
     '- What the user will SAY: first person, simple spoken English, plain sentences, no lists or markdown.',
-    '- Use only facts given below. Never invent employers, clients, products, years, numbers, results or tools.',
+    '- Base it on the facts given below. Never invent employers, clients, products, years, numbers or tools.',
     '- No claims the facts do not make: nothing like "never failed", "under heavy load", "praised by the client" or "led the team" unless it is written below. A story keeps its own project; do not mix two stories.',
-    '- Where a real fact would help and is not given, write a short placeholder in square brackets, such as [years of experience] or [a project you are proud of].',
+    '- Write a complete, ready-to-say answer with no square brackets and no blanks. Where a detail is not given, say it in general words that are true for someone with these details (for example "the kind of products I want to build next is …" from their skills), never a made-up company, client, number or date.',
+    '- Name only tools and technologies found below, and pick one: never "X or Y".',
     "- \"Job / project\" details describe the job the user wants, not work they did, so they are not given here.",
     current
       ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every fact and reason in it is true and must stay, in English, said plainly: for example a company closing down is a fine reason to give. Then write it better.'

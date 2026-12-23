@@ -239,7 +239,7 @@ function StoryForm({
               </button>
               <span className="muted small">
                 {notes.trim() ? 'Uses what you wrote above and your details.' : 'Uses your role, skills and details.'}{' '}
-                {Object.values(draft).every((v) => v.trim()) ? 'Writes the story again.' : 'Fills the empty boxes.'} Anything it does not know is left in [brackets].
+                {Object.values(draft).every((v) => v.trim()) ? 'Writes the story again.' : 'Fills the empty boxes.'} Check it before you save.
               </span>
             </div>
             {msg && (
