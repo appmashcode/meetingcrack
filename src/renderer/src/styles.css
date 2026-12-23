@@ -4114,3 +4114,15 @@ button.hist-item:hover,
   vertical-align: 1px;
   white-space: nowrap;
 }
+
+/* A box that another meeting type shows too (the standup page shows the client skills) */
+.ctx-shared {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: help;
+}

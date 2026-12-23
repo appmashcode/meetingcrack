@@ -71,9 +71,9 @@ export function factSources(s: Settings): string {
   const details = s.profile.name ? s.saved.details[s.profile.name] : undefined
   if (details) parts.push(...Object.values(details).filter((v): v is string => typeof v === 'string'))
   parts.push(...Object.values(s.contexts[s.mode] as unknown as Record<string, string>))
-  if (s.mode !== 'standup') {
-    for (const st of s.stories) parts.push(st.title, st.situation, st.task, st.action, st.result)
-  }
+  // Standups use the skills and instructions of Client Call / Interview Mode too.
+  if (s.mode === 'standup') parts.push(s.contexts.client.skills, s.contexts.client.custom)
+  for (const st of s.stories) parts.push(st.title, st.situation, st.task, st.action, st.result)
   return parts.filter(Boolean).join('\n')
 }
 

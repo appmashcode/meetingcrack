@@ -45,6 +45,10 @@ export function profileScore(s: Settings): ProfileScore {
     field('Daily update', 'dailyUpdate', 4, 20)
     field('Current tasks', 'currentTasks', 3, 10)
     field('Agenda', 'agenda', 1)
+    // Shared with Client Call / Interview Mode.
+    items.push({ label: 'Skills & Portfolio', weight: 2, done: filled(s.contexts.client.skills, 60), target: { kind: 'field', key: 'skills' } })
+    person('Current or last job', 'title', 1)
+    items.push({ label: 'A story from your work', weight: 1, done: stories >= 1, target: { kind: 'stories' } })
   } else {
     person('Total experience', 'experience', 3)
     person('Tell me about yourself', 'about', 3)

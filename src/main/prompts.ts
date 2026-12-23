@@ -23,7 +23,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   interview:
     'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
-    'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
+    'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks first. For questions about how you would build something, your experience or a past problem, use the skills and portfolio and the best matching story from My stories, briefly. Never make up a task, ticket, deadline or blocker that is not in the context; if asked about one that is not there, say in general words that you will check and update the team. Updates about your own work say only what the daily update and current tasks say, in natural words: do not add tools, databases, steps, test results or timings that are not written there. A short, true update is better than a long one, even when a longer answer is asked for.',
   client:
     'This is a call with a client or a job interview: tell from the conversation and the project or job details which one it is. Show skills and experience from the skills and portfolio that match the project or job. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") and questions about similar work, tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. With a client, be helpful and reassuring and show you understood the requirement. Never commit to a price, salary, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when a client describes a requirement and it is unclear, end with one short clarifying question; other questions get a plain answer with no question back, unless the interviewer asked whether you have questions.'
 }
@@ -37,7 +37,8 @@ const LENGTH_RULES: Record<AnswerLength, string> = {
 const WORDS_PER_MINUTE = 130
 
 /** The custom instructions of the current meeting type. */
-const customOf = (s: Settings): string => (s.mode === 'standup' ? s.contexts.standup.custom : s.contexts[s.mode].custom) ?? ''
+const customOf = (s: Settings): string =>
+  s.mode === 'standup' ? [s.contexts.standup.custom, s.contexts.client.custom].filter((t) => t?.trim()).join('\n\n') : (s.contexts[s.mode].custom ?? '')
 
 /**
  * A speaking time the user asked for in their own instructions ("45–60 seconds", "about 2
@@ -138,10 +139,15 @@ export function contextBlock(s: Settings): string {
     add('Custom instructions', c.custom)
   } else if (s.mode === 'standup') {
     const c = s.contexts.standup
+    // The standup has its own update, tasks and agenda, and uses the skills and instructions of
+    // Client Call / Interview Mode too, so the user writes those once.
+    const shared = s.contexts.client
     add('Daily update', c.dailyUpdate)
     add('Agenda / topic', c.agenda)
     add('Current tasks', c.currentTasks)
-    add('Custom instructions', c.custom)
+    add('Standup instructions', c.custom)
+    add('Skills and portfolio', shared.skills, MAX_CV)
+    add('Custom instructions', shared.custom)
   } else {
     const c = s.contexts.client
     add('Skills and portfolio', c.skills, MAX_CV)
@@ -149,7 +155,7 @@ export function contextBlock(s: Settings): string {
     add('Rates, salary and availability', c.rates)
     add('Custom instructions', c.custom)
   }
-  if (s.mode !== 'standup') {
+  {
     const stories = s.stories
       .map((st, i) => {
         const bits = [
@@ -334,12 +340,13 @@ const FIELD_TASKS: Record<'client' | 'standup', Record<FieldRequest['key'], stri
 
 /** Custom Instructions or Rate & Availability, from everything the user filled in. */
 export function fieldPrompt(s: Settings, req: FieldRequest): string[] {
-  const mode = s.mode === 'standup' ? 'standup' : 'client'
+  const target = req.mode ?? s.mode
+  const mode = target === 'standup' ? 'standup' : 'client'
   const current = req.current.trim()
   // The box being written is left out of the details (it comes as "their version" instead), and so
   // is the job post: these notes serve every meeting, and models retold the job as past work.
-  const blank = { ...s.contexts[s.mode], [req.key]: '', ...(mode === 'client' ? { project: '' } : {}) }
-  const details = contextBlock({ ...s, contexts: { ...s.contexts, [s.mode]: blank } as Settings['contexts'] })
+  const blank = { ...s.contexts[target], [req.key]: '', ...(mode === 'client' ? { project: '' } : {}) }
+  const details = contextBlock({ ...s, mode: target, contexts: { ...s.contexts, [target]: blank } as Settings['contexts'] })
   const system = [
     `You help ${s.profile.name || 'the user'}${s.profile.role ? `, a ${s.profile.role},` : ''} set up an assistant that writes what they say in meetings.`,
     FIELD_TASKS[mode][req.key],
@@ -461,7 +468,7 @@ export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[
   const facts = PERSON_FIELDS.filter((f) => f.key !== req.key && req.details[f.key]?.trim()).map(
     (f) => `- ${f.label}: ${clip(req.details[f.key]!, 600)}`
   )
-  const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+  const c = s.mode === 'standup' ? s.contexts.client : s.contexts[s.mode]
   const stories = s.stories
     .map((st) => [st.title, st.situation, st.action, st.result].filter((v) => v.trim()).join(' '))
     .filter(Boolean)

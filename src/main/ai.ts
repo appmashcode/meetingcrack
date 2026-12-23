@@ -568,8 +568,9 @@ export function writeField(req: FieldRequest): Promise<ApiResult<string>> {
   return wrap(async () => {
     if (req?.key !== 'custom' && req?.key !== 'rates') throw new Error('Unknown box.')
     const s = getSettings()
-    if (req.key === 'rates' && s.mode === 'standup') throw new Error('Standups have no rates.')
-    const [system, user] = fieldPrompt(s, { key: req.key, current: str(req.current) })
+    const mode = req.mode === 'client' || req.mode === 'standup' ? req.mode : s.mode
+    if (req.key === 'rates' && mode === 'standup') throw new Error('Standups have no rates.')
+    const [system, user] = fieldPrompt(s, { key: req.key, current: str(req.current), mode })
     const r = await json<Record<string, unknown>>(
       s.smartModel,
       'smart',
@@ -614,7 +615,8 @@ export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
     const keys = ['title', 'situation', 'task', 'action', 'result'] as const
     const given = Object.fromEntries(keys.map((k) => [k, str(req.draft?.[k])])) as StoryDraft
     const s = getSettings()
-    const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+    // Standups share the skills of Client Call / Interview Mode.
+    const c = s.mode === 'standup' ? s.contexts.client : s.contexts[s.mode]
     const known = notes || keys.some((k) => given[k]) || s.profile.role.trim() || c?.skills.trim()
     if (!known) throw new Error('Add your role and skills first, or write a few lines about what happened.')
     const part = req.part && keys.includes(req.part) ? req.part : undefined

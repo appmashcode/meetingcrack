@@ -15,7 +15,9 @@ export function prepBasis(s: Settings, mode: MeetingMode = s.mode): string {
     s.profile.role,
     sorted(details),
     sorted(s.contexts[mode] as unknown as Record<string, string>),
-    mode === 'standup' ? [] : s.stories.map((st) => [st.title, st.situation, st.task, st.action, st.result]),
+    // Standups also use the client skills and instructions.
+    mode === 'standup' ? [s.contexts.client.skills.trim(), s.contexts.client.custom.trim()] : [],
+    s.stories.map((st) => [st.title, st.situation, st.task, st.action, st.result]),
     s.answerLength,
     s.answerStyle
   ]
