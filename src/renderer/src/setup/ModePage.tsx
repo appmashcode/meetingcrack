@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
 import { Group, Section } from './settingsUi'
 import { PersonForm, filledCount } from './PersonForm'
-import { MODE_INFO, ROLE_GROUPS } from '../lib/options'
+import { MODE_INFO, ROLE_GROUPS, SHOWN_MODES } from '../lib/options'
 import { defaultSkills } from '../lib/roleSkills'
 import { profileScore, type ProfileTarget } from '../lib/profileScore'
 import { ProfileMeter } from './ProfileMeter'
@@ -42,9 +42,9 @@ const FIELDS: Record<MeetingMode, FieldDef[]> = {
   ],
   client: [
     { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Do not lower the price. Ask for milestone payments.', rows: 4 },
-    { key: 'project', label: 'Project Details', placeholder: 'Paste the client\'s project or job post.', rows: 5, importable: true },
-    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or fixed price $500. Available 30 hours/week. Delivery in 2 weeks.', rows: 4 }
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Do not lower the price. I want remote work.', rows: 4 },
+    { key: 'project', label: 'Project / Job Details', placeholder: 'Paste the client\'s project, or the job post and the company.', rows: 5, importable: true },
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or expected salary. Available 30 hours/week. Can start in 2 weeks.', rows: 4 }
   ]
 }
 
@@ -436,7 +436,7 @@ export function ModePage({
 
       <Section title="Meeting type">
         <div className="mode-cards" role="radiogroup" aria-label="Meeting type">
-          {(Object.keys(MODE_INFO) as MeetingMode[]).map((m) => (
+          {SHOWN_MODES.map((m) => (
             <button
               key={m}
               type="button"

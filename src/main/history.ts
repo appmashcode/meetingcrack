@@ -28,7 +28,7 @@ function clean(raw: unknown): MeetingRecord | null {
     id: r.id,
     startedAt: num(r.startedAt),
     endedAt: num(r.endedAt),
-    mode: MODES.includes(r.mode as MeetingMode) ? (r.mode as MeetingMode) : 'interview',
+    mode: MODES.includes(r.mode as MeetingMode) ? (r.mode as MeetingMode) : 'client',
     title: str(r.title, 200),
     lines: (Array.isArray(r.lines) ? r.lines : [])
       .map((l) => ({

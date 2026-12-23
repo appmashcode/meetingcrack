@@ -145,6 +145,11 @@ export interface Settings {
   saveHistory: boolean
   /** Delete saved meetings after this many days; 0 keeps them. */
   historyDays: number
+  /**
+   * Interview Mode was folded into Client Call: its fields and prepared answers were moved over
+   * once. Set so that happens only once.
+   */
+  interviewMerged: boolean
 }
 
 /** One limit Groq reported for a model, e.g. requests per day or tokens per minute. */
@@ -405,6 +410,10 @@ export interface StoryRequest {
   draft: Omit<Story, 'id'>
   /** Write only this part; without it, every empty part is written. */
   part?: keyof Omit<Story, 'id'>
+  /** The saved story being edited, so it is not counted as one of the "other" stories. */
+  id?: string
+  /** The stories as the screen has them (saving them reaches the main process a moment later). */
+  stories?: Story[]
 }
 
 export type StoryDraft = Omit<Story, 'id'>

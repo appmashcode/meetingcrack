@@ -15,6 +15,7 @@ import type {
   PronunciationTip,
   ReadyAnswerRequest,
   SkillsRequest,
+  Story,
   StoryDraft,
   StoryRequest,
   SummaryRequest,
@@ -50,6 +51,8 @@ import {
   storyPrompt,
   summaryPrompt
 } from './prompts'
+import { similarity } from '@shared/match'
+import { pickTheme } from '@shared/storyThemes'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
 import { getLocalLlmStatus, localLlmBase, localLlmReady, startLocalLlm } from './localLlm'
 import { getApiKey, getProvider, getSettings, groqAvailable } from './store'
@@ -572,7 +575,7 @@ export function writeReadyAnswer(req: ReadyAnswerRequest): Promise<ApiResult<str
   })
 }
 
-/** A STAR story written from the user's rough notes. */
+/** A STAR story written from the user's notes, details and skills. */
 export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
   return wrap(async () => {
     const notes = str(req.notes)
@@ -585,24 +588,55 @@ export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
     const part = req.part && keys.includes(req.part) ? req.part : undefined
     // One part, or every empty part (all of them, rewritten, when nothing is empty).
     const empty = keys.filter((k) => !given[k])
-    const write = part ? [part] : empty.length ? empty : [...keys]
-    const [system, user] = storyPrompt(s, notes, given, write)
-    const r = await json<Record<string, unknown>>(
-      s.smartModel,
-      'smart',
-      [
-        { role: 'system', content: system },
-        { role: 'user', content: user }
-      ],
-      { temperature: notes ? 0.3 : 0.2, maxTokens: part ? 260 : 700 }
-    )
-    const draft = { ...given }
-    for (const k of write) {
-      draft[k] = k === 'title' ? str(r[k]).slice(0, 120) : capSentences(withoutCopies(onlyPart(str(r[k]), k), given, k), k)
+    const rewrite = !part && !empty.length
+    const write = part ? [part] : rewrite ? [...keys] : empty
+    const list: Story[] = Array.isArray(req.stories)
+      ? req.stories.slice(0, 12).map((st) => ({
+          id: str(st?.id),
+          title: str(st?.title),
+          situation: str(st?.situation),
+          task: str(st?.task),
+          action: str(st?.action),
+          result: str(st?.result)
+        }))
+      : s.stories
+    const others = list.filter((st) => st.id !== req.id && (st.situation || st.action))
+    // A new story with nothing to go on but the details: give it a theme the other stories do
+    // not cover, so two stories never tell the same kind of thing.
+    const fresh = !notes && !rewrite && write.includes('situation') && write.includes('action')
+    const tried: string[] = []
+    const skills = c?.skills ?? ''
+    const about = others.map((st) => `${st.title} ${st.task}`)
+
+    const attempt = async (): Promise<StoryDraft> => {
+      const theme = fresh ? pickTheme(about, skills, tried) : null
+      if (theme) tried.push(theme.id)
+      const [system, user] = storyPrompt(s, notes, given, write, { others, theme: theme?.about, earlier: rewrite ? given : undefined })
+      const r = await json<Record<string, unknown>>(
+        s.smartModel,
+        'smart',
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: user }
+        ],
+        { temperature: notes ? 0.3 : 0.2, maxTokens: part ? 260 : 700 }
+      )
+      // Rewriting the whole story: nothing of the old text is "kept", so nothing is filtered out.
+      const kept = rewrite ? { ...given, title: '', situation: '', task: '', action: '', result: '' } : given
+      const draft = { ...given }
+      for (const k of write) {
+        draft[k] = k === 'title' ? str(r[k]).slice(0, 120) : capSentences(withoutCopies(onlyPart(str(r[k]), k), kept, k), k)
+      }
+      if (!write.some((k) => draft[k])) throw new Error('The AI returned nothing. Please try again.')
+      // A part the AI left out keeps what the user had.
+      for (const k of write) if (!draft[k]) draft[k] = given[k]
+      return draft
     }
-    if (!write.some((k) => draft[k])) throw new Error('The AI returned nothing. Please try again.')
-    // A part the AI left out keeps what the user had.
-    for (const k of write) if (!draft[k]) draft[k] = given[k]
+
+    let draft = await attempt()
+    // Still too close to a story the user has: once more, on the next theme.
+    const gist = (st: StoryDraft): string => `${st.title} ${st.situation} ${st.task}`
+    if (fresh && others.some((o) => similarity(gist(o), gist(draft)) >= 0.4)) draft = await attempt()
     return draft
   })
 }

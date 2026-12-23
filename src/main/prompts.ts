@@ -5,6 +5,7 @@ import type {
   MeetingMode,
   ReadyAnswerRequest,
   Settings,
+  Story,
   StoryDraft
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
@@ -14,7 +15,7 @@ import { isMultipleChoice } from '@shared/choice'
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
   standup: 'team standup / meeting',
-  client: 'call with a freelance client'
+  client: 'client call or job interview'
 }
 
 const MODE_RULES: Record<MeetingMode, string> = {
@@ -23,7 +24,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
+    'This is a call with a client or a job interview: tell from the conversation and the project or job details which one it is. Show skills and experience from the skills and portfolio that match the project or job. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") and questions about similar work, tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. With a client, be helpful and reassuring and show you understood the requirement. Never commit to a price, salary, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when a client describes a requirement and it is unclear, end with one short clarifying question; other questions get a plain answer with no question back, unless the interviewer asked whether you have questions.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -142,9 +143,9 @@ export function contextBlock(s: Settings): string {
     add('Custom instructions', c.custom)
   } else {
     const c = s.contexts.client
-    add('Project details', c.project)
-    add('Skills and portfolio', c.skills)
-    add('Rates and availability', c.rates)
+    add('Skills and portfolio', c.skills, MAX_CV)
+    add('Project or job details', c.project)
+    add('Rates, salary and availability', c.rates)
     add('Custom instructions', c.custom)
   }
   if (s.mode !== 'standup') {
@@ -326,7 +327,13 @@ export function skillsPrompt(role: string, name: string): string[] {
  * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
  * Facts come from the notes, the parts already written and the user's details; gaps are said in general words.
  */
-export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write: (keyof StoryDraft)[]): string[] {
+export function storyPrompt(
+  s: Settings,
+  notes: string,
+  draft: StoryDraft,
+  write: (keyof StoryDraft)[],
+  opts: { others?: Story[]; theme?: string; earlier?: StoryDraft } = {}
+): string[] {
   const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
   const all: (keyof StoryDraft)[] = ['title', 'situation', 'task', 'action', 'result']
   const kept = all.filter((k) => !write.includes(k) && draft[k].trim())
@@ -337,7 +344,7 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     stories: [],
     contexts: { ...s.contexts, interview: { ...s.contexts.interview, project: '' }, client: { ...s.contexts.client, project: '' } }
   })
-  const others = s.stories.map((st) => st.title.trim()).filter((t) => t && t !== draft.title.trim())
+  const others = opts.others ?? []
   const system = [
     `You help ${who || 'the user'} prepare a real story from their work for interviews and client calls.`,
     write.length === 1
@@ -361,7 +368,11 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     '- Never invent company or client names, exact numbers, percentages or dates: when the sources do not give them, say it in general words instead ("much faster", "a few months").',
     '- Name only tools and technologies found in the sources, and pick one: never "X or Y".',
     '- Stay inside this one story: same project, same problem as the parts already written.',
-    others.length && write.length > 1 ? `- The user already has these stories, so pick a different example: ${others.map((t) => clip(t, 80)).join('; ')}.` : '',
+    opts.theme ? `- This story is about ${opts.theme}. Pick a project and a problem that fit this theme and the skills of the user.` : '',
+    others.length && write.length > 1
+      ? `- The user already has the stories listed under "Other stories". This one must be about a different project, a different kind of problem and a different result, and must not retell any of them in other words.`
+      : '',
+    opts.earlier ? '- "Earlier version" is this same story: keep its project and problem, and write it better.' : '',
     '- Plain sentences, no lists or markdown.',
     `Return only JSON with these keys: {${write.map((k) => `"${k}": "..."`).join(', ')}}`
   ]
@@ -371,6 +382,10 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     notes.trim() ? `Notes:\n${clip(notes, 3000)}` : 'Notes: (none)',
     kept.length
       ? `Already written (${write.length === 1 ? 'for context only: do not copy them into your answer' : 'keep'}):\n${kept.map((k) => `${k}: ${clip(draft[k], 800)}`).join('\n')}`
+      : '',
+    opts.earlier ? `Earlier version:\n${all.map((k) => `${k}: ${clip(opts.earlier![k], 600)}`).join('\n')}` : '',
+    others.length && write.length > 1
+      ? `Other stories (do not repeat them):\n${others.map((st) => `- ${clip(st.title, 80)}: ${clip(`${st.situation} ${st.task} ${st.result}`, 300)}`).join('\n')}`
       : '',
     `User details:\n${details}`
   ]

@@ -50,21 +50,18 @@ export function profileScore(s: Settings): ProfileScore {
     person('Tell me about yourself', 'about', 3)
     person('Current or last job', 'title', 2)
     field('Skills & Portfolio', 'skills', 3, 60)
-    field(s.mode === 'interview' ? 'Job post' : 'Client project', 'project', 2, 40)
-    field(s.mode === 'interview' ? 'Salary & notice period' : 'Rates', 'rates', 2, 10)
+    field('Project or job post', 'project', 2, 40)
+    field('Rates or salary', 'rates', 2, 10)
     items.push({
-      label: s.mode === 'interview' ? 'Two stories from your work' : 'A story from your work',
+      label: 'Two stories from your work',
       weight: 2,
-      done: stories >= (s.mode === 'interview' ? 2 : 1),
+      done: stories >= 2,
       target: { kind: 'stories' }
     })
-    if (s.mode === 'interview') {
-      person('Education', 'education', 1)
-      person('Your strengths', 'strengths', 1)
-      person('Why you want a change', 'whyChange', 1)
-    } else {
-      person('Portfolio link', 'portfolio', 1)
-    }
+    person('Your strengths', 'strengths', 1)
+    person('Why you want a change', 'whyChange', 1)
+    person('Education', 'education', 1)
+    person('Portfolio link', 'portfolio', 1)
     items.push({
       label: 'Prepared answers',
       weight: 1,

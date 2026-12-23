@@ -118,7 +118,7 @@ export const STARTER_TEXT: Partial<Record<MeetingMode, Record<string, string>>> 
 export const DEFAULT_SETTINGS: Settings = {
   nativeLanguage: 'Roman Urdu',
   meetingLanguage: 'auto',
-  mode: 'interview',
+  mode: 'client',
   answerLength: 'medium',
   answerStyle: 'simple',
   autoTranslate: true,
@@ -156,7 +156,8 @@ export const DEFAULT_SETTINGS: Settings = {
   promptWpm: 130,
   preAnswer: true,
   saveHistory: true,
-  historyDays: 0
+  historyDays: 0,
+  interviewMerged: true
 }
 
 /** A list of non-empty, unique strings. */
@@ -224,6 +225,45 @@ function order<T>(saved: unknown, all: T[]): T[] {
 
 /** Deep-merge saved settings over defaults so new fields added later get sane values. */
 export function mergeSettings(saved: unknown): Settings {
+  const merged = mergeFields(saved)
+  return merged.interviewMerged ? merged : foldInterview(merged)
+}
+
+/**
+ * Interview Mode and Client Call became one meeting type. What the user wrote for interviews is
+ * kept: a client field that is still empty (or still the starter text) takes the interview text,
+ * and when both hold the user's own text, the interview lines the client text does not have yet
+ * are added below it. Prepared interview
+ * answers join the client ones. The interview fields stay in the file, untouched.
+ */
+function foldInterview(s: Settings): Settings {
+  const starter = (mode: 'client' | 'interview', key: string): string => STARTER_TEXT[mode]?.[key]?.trim() ?? ''
+  const client = { ...s.contexts.client }
+  for (const key of ['skills', 'project', 'rates', 'custom'] as const) {
+    const mine = (client[key] ?? '').trim()
+    const old = (s.contexts.interview[key] ?? '').trim()
+    if (!old || old === starter('interview', key) || mine.includes(old)) continue
+    if (!mine || mine === starter('client', key)) {
+      client[key] = old
+      continue
+    }
+    const norm = (l: string): string => l.replace(/^[\s\-*•]+/, '').trim().toLowerCase()
+    const have = new Set(mine.split('\n').map(norm))
+    const extra = old.split('\n').filter((l) => norm(l) && !have.has(norm(l)))
+    if (extra.length) client[key] = `${mine}\n\nFrom Interview Mode:\n${extra.join('\n')}`
+  }
+  const known = new Set(s.prepared.client.map((p) => p.question.trim().toLowerCase()))
+  const moved = s.prepared.interview.filter((p) => !known.has(p.question.trim().toLowerCase()))
+  return {
+    ...s,
+    mode: s.mode === 'interview' ? 'client' : s.mode,
+    contexts: { ...s.contexts, client },
+    prepared: { ...s.prepared, client: [...s.prepared.client, ...moved].slice(0, MAX_PREPARED) },
+    interviewMerged: true
+  }
+}
+
+function mergeFields(saved: unknown): Settings {
   const s = (saved && typeof saved === 'object' ? saved : {}) as Partial<Settings>
   const d = DEFAULT_SETTINGS
   // A model saved earlier may have been retired by Groq since: fall back to the default.
@@ -259,6 +299,8 @@ export function mergeSettings(saved: unknown): Settings {
     preAnswer: typeof s.preAnswer === 'boolean' ? s.preAnswer : d.preAnswer,
     saveHistory: typeof s.saveHistory === 'boolean' ? s.saveHistory : d.saveHistory,
     historyDays: HISTORY_DAYS.includes(Number(s.historyDays)) ? Number(s.historyDays) : d.historyDays,
+    // Saved files from before the merge have no flag: they still need it.
+    interviewMerged: s.interviewMerged === true,
     listenOrder: order(s.listenOrder, LISTENERS),
     answerOrder: order(s.answerOrder, ANSWER_ENGINES),
     contexts: {
