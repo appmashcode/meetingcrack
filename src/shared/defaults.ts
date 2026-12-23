@@ -1,4 +1,14 @@
-import type { ListenerId, MeetingMode, PersonDetails, PreparedAnswer, ProviderId, Settings, Story } from './types'
+import type {
+  ListenerId,
+  MeetingContexts,
+  MeetingMode,
+  PersonDetails,
+  PreparedAnswer,
+  ProviderId,
+  Settings,
+  Story,
+  Workspace
+} from './types'
 
 /**
  * The "Your details" form: what interviewers often ask. Shared so the AI gets the same labels.
@@ -145,7 +155,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayOpacity: 1,
   hideFromScreenShare: true,
   profile: { name: '', role: '' },
-  saved: { names: [], roles: [], details: {}, skills: {} },
+  saved: { names: [], roles: [], details: {}, skills: {}, workspaces: {} },
   contexts: {
     interview: { skills: '', custom: STARTER_TEXT.interview!.custom, project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
@@ -173,6 +183,33 @@ function people(saved: unknown): Record<string, Partial<PersonDetails>> {
     if (!d || typeof d !== 'object') continue
     const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v === 'string' && v.trim()))
     if (Object.keys(clean).length) out[name] = clean as Partial<PersonDetails>
+  }
+  return out
+}
+
+/** The put-away data of each saved name, cleaned the same way as the fields in use. */
+function workspaces(v: unknown): Record<string, Workspace> {
+  const out: Record<string, Workspace> = {}
+  if (!v || typeof v !== 'object') return out
+  const d = DEFAULT_SETTINGS
+  for (const [name, w] of Object.entries(v as Record<string, Partial<Workspace>>)) {
+    if (!name.trim() || !w || typeof w !== 'object') continue
+    const c = (w.contexts ?? {}) as Partial<MeetingContexts>
+    out[name] = {
+      role: typeof w.role === 'string' ? w.role.slice(0, 120) : '',
+      contexts: {
+        interview: { ...d.contexts.interview, ...(c.interview ?? {}) },
+        standup: { ...d.contexts.standup, ...(c.standup ?? {}) },
+        client: { ...d.contexts.client, ...(c.client ?? {}) }
+      },
+      stories: stories(w.stories),
+      prepared: {
+        interview: preparedList(w.prepared?.interview),
+        standup: preparedList(w.prepared?.standup),
+        client: preparedList(w.prepared?.client)
+      },
+      skills: texts(w.skills)
+    }
   }
   return out
 }
@@ -280,7 +317,8 @@ function mergeFields(saved: unknown): Settings {
       names: strings(s.saved?.names),
       roles: strings(s.saved?.roles),
       details: people(s.saved?.details),
-      skills: texts(s.saved?.skills)
+      skills: texts(s.saved?.skills),
+      workspaces: workspaces(s.saved?.workspaces)
     },
     backups: { ...d.backups, ...(s.backups ?? {}) },
     // A settings file from before the first-run setup existed means this computer is set up already.
