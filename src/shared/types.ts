@@ -410,6 +410,10 @@ export interface StoryRequest {
   draft: Omit<Story, 'id'>
   /** Write only this part; without it, every empty part is written. */
   part?: keyof Omit<Story, 'id'>
+  /** The saved story being edited, so it is not counted as one of the "other" stories. */
+  id?: string
+  /** The stories as the screen has them (saving them reaches the main process a moment later). */
+  stories?: Story[]
 }
 
 export type StoryDraft = Omit<Story, 'id'>

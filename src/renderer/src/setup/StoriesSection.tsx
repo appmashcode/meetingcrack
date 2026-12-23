@@ -112,6 +112,8 @@ export function StoriesSection({
           initial={editing === 'new' ? EMPTY : editing}
           adding={editing === 'new'}
           sources={storySources(settings, editing === 'new' ? undefined : editing.id)}
+          storyId={editing === 'new' ? undefined : editing.id}
+          stories={stories}
           onSave={save}
           onClose={() => setEditing(null)}
         />
@@ -124,12 +126,16 @@ function StoryForm({
   initial,
   adding,
   sources,
+  storyId,
+  stories,
   onSave,
   onClose
 }: {
   initial: StoryDraft
   adding: boolean
   sources: string
+  storyId?: string
+  stories: Story[]
   onSave: (d: StoryDraft) => void
   onClose: () => void
 }) {
@@ -166,7 +172,7 @@ function StoryForm({
     setWriting(part ?? 'all')
     setMsg(null)
     const before = draft
-    const res = await window.api.writeStory({ notes, draft, part })
+    const res = await window.api.writeStory({ notes, draft, part, id: storyId, stories })
     setWriting(null)
     if (!res.ok) return setMsg({ text: res.error, error: true })
     setDraft(res.data)

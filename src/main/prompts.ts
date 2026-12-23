@@ -5,6 +5,7 @@ import type {
   MeetingMode,
   ReadyAnswerRequest,
   Settings,
+  Story,
   StoryDraft
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
@@ -326,7 +327,13 @@ export function skillsPrompt(role: string, name: string): string[] {
  * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
  * Facts come from the notes, the parts already written and the user's details; gaps are said in general words.
  */
-export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write: (keyof StoryDraft)[]): string[] {
+export function storyPrompt(
+  s: Settings,
+  notes: string,
+  draft: StoryDraft,
+  write: (keyof StoryDraft)[],
+  opts: { others?: Story[]; theme?: string; earlier?: StoryDraft } = {}
+): string[] {
   const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
   const all: (keyof StoryDraft)[] = ['title', 'situation', 'task', 'action', 'result']
   const kept = all.filter((k) => !write.includes(k) && draft[k].trim())
@@ -337,7 +344,7 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     stories: [],
     contexts: { ...s.contexts, interview: { ...s.contexts.interview, project: '' }, client: { ...s.contexts.client, project: '' } }
   })
-  const others = s.stories.map((st) => st.title.trim()).filter((t) => t && t !== draft.title.trim())
+  const others = opts.others ?? []
   const system = [
     `You help ${who || 'the user'} prepare a real story from their work for interviews and client calls.`,
     write.length === 1
@@ -361,7 +368,11 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     '- Never invent company or client names, exact numbers, percentages or dates: when the sources do not give them, say it in general words instead ("much faster", "a few months").',
     '- Name only tools and technologies found in the sources, and pick one: never "X or Y".',
     '- Stay inside this one story: same project, same problem as the parts already written.',
-    others.length && write.length > 1 ? `- The user already has these stories, so pick a different example: ${others.map((t) => clip(t, 80)).join('; ')}.` : '',
+    opts.theme ? `- This story is about ${opts.theme}. Pick a project and a problem that fit this theme and the skills of the user.` : '',
+    others.length && write.length > 1
+      ? `- The user already has the stories listed under "Other stories". This one must be about a different project, a different kind of problem and a different result, and must not retell any of them in other words.`
+      : '',
+    opts.earlier ? '- "Earlier version" is this same story: keep its project and problem, and write it better.' : '',
     '- Plain sentences, no lists or markdown.',
     `Return only JSON with these keys: {${write.map((k) => `"${k}": "..."`).join(', ')}}`
   ]
@@ -371,6 +382,10 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
     notes.trim() ? `Notes:\n${clip(notes, 3000)}` : 'Notes: (none)',
     kept.length
       ? `Already written (${write.length === 1 ? 'for context only: do not copy them into your answer' : 'keep'}):\n${kept.map((k) => `${k}: ${clip(draft[k], 800)}`).join('\n')}`
+      : '',
+    opts.earlier ? `Earlier version:\n${all.map((k) => `${k}: ${clip(opts.earlier![k], 600)}`).join('\n')}` : '',
+    others.length && write.length > 1
+      ? `Other stories (do not repeat them):\n${others.map((st) => `- ${clip(st.title, 80)}: ${clip(`${st.situation} ${st.task} ${st.result}`, 300)}`).join('\n')}`
       : '',
     `User details:\n${details}`
   ]
