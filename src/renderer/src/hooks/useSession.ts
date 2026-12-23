@@ -17,6 +17,7 @@ import type {
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
 import { matchPrepared } from '@shared/match'
+import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
 import { buildNotes, notesName } from '../lib/notes'
 import { MODE_INFO } from '../lib/options'
@@ -138,6 +139,12 @@ function understands(native: string, spoken: string): boolean {
     return lang === 'urdu' || lang === 'hindi'
   }
   return lang === native.toLowerCase()
+}
+
+/** Prepared answers that still match the details: an out-of-date one is not shown in the meeting. */
+function currentPrepared(s: Settings): PreparedAnswer[] {
+  const basis = prepBasis(s)
+  return s.prepared[s.mode].filter((p) => !isStale(p, basis))
 }
 
 export function useSession(
@@ -355,7 +362,7 @@ export function useSession(
     ): string => {
       const s = settingsRef.current
       // A question answered before the meeting shows that answer at once; a fresh one is still written.
-      const prepared = isMultipleChoice(question) ? null : matchPrepared(question, s.prepared[s.mode])
+      const prepared = isMultipleChoice(question) ? null : matchPrepared(question, currentPrepared(s))
       const sug: Suggestion = {
         id: uid(),
         lineId,
@@ -639,7 +646,7 @@ export function useSession(
       if (earlyRef.current && sameQuestion(earlyRef.current.question, question)) return
       dropEarly()
       // A multiple-choice question, or one with a prepared answer, needs no head start.
-      if (isMultipleChoice(question) || matchPrepared(question, s.prepared[s.mode])) return
+      if (isMultipleChoice(question) || matchPrepared(question, currentPrepared(s))) return
       const token = uid()
       streamOwners.current.set(token, EARLY)
       const language = res.data.language || meetingLanguage()

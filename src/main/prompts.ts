@@ -8,6 +8,7 @@ import type {
   StoryDraft
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
+import { isStale, prepBasis } from '@shared/prepBasis'
 import { isMultipleChoice } from '@shared/choice'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
@@ -18,11 +19,11 @@ const MODE_LABEL: Record<MeetingMode, string> = {
 
 const MODE_RULES: Record<MeetingMode, string> = {
   interview:
-    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow but put a placeholder such as [your example] where the real event goes instead of inventing one. Do not end by asking the interviewer a question unless they asked whether you have questions.',
+    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -192,6 +193,7 @@ export function answerPrompt(
     .filter(Boolean)
     .join(', ')
   if (isMultipleChoice(question)) return choicePrompt(s, who, question, language, length)
+  const prepared = preparedBlock(s)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
 Rules:
@@ -201,16 +203,33 @@ Rules:
 - It is read aloud from a screen by a non-native speaker: plain spoken sentences that are easy to say, no idioms. Choose the words to fit the style above. No lists, markdown, emojis or stage directions.
 - Answer the actual question directly in the first sentence. Sound like a person talking, not an essay.
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
-- Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
+- Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. The answer is read aloud as it is, so it has no square brackets or blanks: when a detail is not in the CONTEXT, say it in general words that are true for someone with these details (for example "one of my recent projects", "much faster", "a few years") instead of a made-up name or number.
 - ${MODE_RULES[s.mode]}
 - The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
-Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.
+Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.${prepared ? `
+- "Answers I prepared" are what the user plans to say. When the question is the same as or close to one of them, say the same thing in the same way (shorter or longer to fit the question), and never contradict them.` : ''}
 
 CONTEXT:
-${contextBlock(s)}`
-  const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"\n\n(Use only facts from the CONTEXT. Years of experience, numbers, employers or projects that are not in it become a placeholder such as [number] or [project name].)`
+${contextBlock(s)}${prepared}`
+  const user = `Conversation so far:\n${formatHistory(history)}\n\nQuestion to answer now: "${question}"\n\n(Use only facts from the CONTEXT. Years of experience, numbers, employers or projects that are not in it are said in general words, never made up and never in square brackets.)`
   return [system, user]
+}
+
+const MAX_PREPARED_IN_CONTEXT = 12
+
+/**
+ * The prepared answers of this meeting type that still match the details, so a fresh answer to a
+ * question asked in other words says the same as what the user prepared. Out-of-date ones are
+ * left out: the details changed after they were written.
+ */
+function preparedBlock(s: Settings): string {
+  const basis = prepBasis(s)
+  const items = s.prepared[s.mode]
+    .filter((p) => p.question.trim() && p.answer.trim() && !isStale(p, basis))
+    .slice(0, MAX_PREPARED_IN_CONTEXT)
+  if (!items.length) return ''
+  return `\n\n### Answers I prepared\n${items.map((p) => `Q: ${clip(p.question, 200)}\nA: ${clip(p.answer, 700)}`).join('\n\n')}`
 }
 
 /** Multiple choice: name the option to pick first, then say briefly why. */
@@ -305,7 +324,7 @@ export function skillsPrompt(role: string, name: string): string[] {
 
 /**
  * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
- * Only what the notes say is used; anything missing becomes a placeholder.
+ * Facts come from the notes, the parts already written and the user's details; gaps are said in general words.
  */
 export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write: (keyof StoryDraft)[]): string[] {
   const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
@@ -429,7 +448,7 @@ Rules for each answer:
 - Plain spoken sentences that are easy to say, no lists, markdown or emojis.
 - Answer the question directly in the first sentence.
 - Use facts from the CONTEXT only. These answers are read before the meeting and must be true, so never invent employers, projects, products, clients, numbers, percentages, dates, prices or tools that are not in the CONTEXT.
-- A question about past work (a project, a challenge, a result) uses a story or project from the CONTEXT. When none fits, keep the answer general and put placeholders where the real facts go, such as [project name], [what you built], [result, e.g. 30% faster].
+- A question about past work (a project, a challenge, a result) uses a story or project from the CONTEXT. When none fits, tell it in general words that fit the user's skills and work, with no square brackets or blanks, and no made-up company, client, number or date.
 - Name only tools and technologies listed in the CONTEXT.
 - ${MODE_RULES[s.mode]}
 - The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length or the style, follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
