@@ -16,11 +16,11 @@ const MODE_LABEL: Record<MeetingMode, string> = {
 
 const MODE_RULES: Record<MeetingMode, string> = {
   interview:
-    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions use a short situation, action, result flow, but keep it conversational. Do not end by asking the interviewer a question unless they asked whether you have questions.',
+    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow but put a placeholder such as [your example] where the real event goes instead of inventing one. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -109,6 +109,22 @@ export function contextBlock(s: Settings): string {
     add('Skills and portfolio', c.skills)
     add('Rates and availability', c.rates)
     add('Custom instructions', c.custom)
+  }
+  if (s.mode !== 'standup') {
+    const stories = s.stories
+      .map((st, i) => {
+        const bits = [
+          ['Situation', st.situation],
+          ['Task', st.task],
+          ['Action', st.action],
+          ['Result', st.result]
+        ]
+          .filter(([, v]) => v.trim())
+          .map(([k, v]) => `${k}: ${clip(v, 600)}`)
+        return bits.length ? `${i + 1}. ${st.title.trim() || 'Story'}\n${bits.join('\n')}` : ''
+      })
+      .filter(Boolean)
+    if (stories.length) parts.push(`### My stories (real examples the user can tell)\n${stories.join('\n\n')}`)
   }
   return parts.length ? parts.join('\n\n') : '(no context given)'
 }
@@ -249,4 +265,59 @@ export function skillsPrompt(role: string, name: string): string[] {
   ].join('\n')
   const user = [`Role: ${clip(role, 200)}`, name ? `Name: ${clip(name, 100)}` : ''].filter(Boolean).join('\n')
   return [system, user]
+}
+
+/**
+ * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
+ * Only what the notes say is used; anything missing becomes a placeholder.
+ */
+export function storyPrompt(s: Settings, notes: string, title: string): string[] {
+  const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
+  const system = [
+    `You help ${who || 'the user'} prepare a real story from their work for interviews and client calls.`,
+    'The notes may be in Roman Urdu, Urdu, Hindi, broken English or a mix. Turn them into a short story in simple, spoken English, first person (I...).',
+    'Parts:',
+    '- title: 3-6 words naming the story.',
+    '- situation: where and when, the problem (1-2 sentences).',
+    '- task: what the user had to do (1 sentence).',
+    '- action: what the user did, the steps and tools (2-3 sentences).',
+    '- result: what changed, with numbers only if the notes give them (1-2 sentences).',
+    'Rules:',
+    '- Use only facts in the notes. Never invent companies, numbers, dates, tools or results.',
+    '- If a part is missing from the notes, write a short placeholder in square brackets, such as [result: how much faster] or [company name].',
+    '- Plain sentences, no lists or markdown.',
+    'Return only JSON: {"title": "...", "situation": "...", "task": "...", "action": "...", "result": "..."}'
+  ].join('\n')
+  const user = [title.trim() ? `Title idea: ${clip(title, 120)}` : '', `Notes:\n${clip(notes, 3000)}`].filter(Boolean).join('\n\n')
+  return [system, user]
+}
+
+/**
+ * Questions likely in the coming meeting, each with the answer the user would say, written with
+ * the same rules as live answers. With `questions` given, only those are answered.
+ */
+export function preparePrompt(s: Settings, count: number, skip: string[], questions: string[]): string[] {
+  const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : ''].filter(Boolean).join(', ')
+  const task = questions.length
+    ? `Write the answer the user would say to each of these questions:\n${questions.map((q, i) => `${i + 1}. ${clip(q, 300)}`).join('\n')}`
+    : `List the ${count} questions the other person is most likely to ask in this ${modeLabel(s.mode)}, based on the job or project details and the role, most likely first. Mix the usual opening questions with questions about the specific job or project and the skills it needs. Then write the answer the user would say to each.${skip.length ? `\nThese are prepared already, so ask different ones:\n${skip.slice(0, 20).map((q) => `- ${clip(q, 160)}`).join('\n')}` : ''}`
+  const system = `You prepare ${who}, a non-native speaker, for a ${modeLabel(s.mode)}. ${task}
+
+Rules for each answer:
+- What the user will SAY, first person, in English.
+- Length: ${LENGTH_RULES[s.answerLength]}
+- Style: ${STYLE_RULES[s.answerStyle]}
+- Plain spoken sentences that are easy to say, no lists, markdown or emojis.
+- Answer the question directly in the first sentence.
+- Use facts from the CONTEXT only. These answers are read before the meeting and must be true, so never invent employers, projects, products, clients, numbers, percentages, dates, prices or tools that are not in the CONTEXT.
+- A question about past work (a project, a challenge, a result) uses a story or project from the CONTEXT. When none fits, keep the answer general and put placeholders where the real facts go, such as [project name], [what you built], [result, e.g. 30% faster].
+- Name only tools and technologies listed in the CONTEXT.
+- ${MODE_RULES[s.mode]}
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first.
+
+Return only JSON: {"items": [{"question": "...", "answer": "..."}]}
+
+CONTEXT:
+${contextBlock(s)}`
+  return [system, questions.length ? 'Write the answers now.' : `Write the ${count} questions and answers now.`]
 }

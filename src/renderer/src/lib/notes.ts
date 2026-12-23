@@ -2,6 +2,7 @@
 // was said, written when a meeting ends. This builds the page; the main process prints it to PDF.
 import type { Settings, SummaryResult } from '@shared/types'
 import type { LiveLine, Suggestion } from '../hooks/useSession'
+import { shownAnswer } from './answer'
 import { MODE_INFO } from './options'
 
 const time = (ts: number): string => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -90,16 +91,17 @@ export function buildNotes(opts: {
     out.push(`<p class="muted">${esc(opts.summaryNote ?? 'The summary is being written and will be added in a moment.')}</p>`)
   }
 
-  const answered = opts.suggestions.filter((q) => q.result?.answer)
+  const answered = opts.suggestions.filter((q) => shownAnswer(q))
   if (answered.length) {
     out.push('<h2>Questions and suggested answers</h2>')
     for (const q of answered) {
       const at = lines.find((l) => l.id === q.lineId)?.ts
-      const tag = q.source === 'screenshot' ? 'Screenshot' : q.source === 'pasted' ? 'Pasted' : at ? time(at) : ''
+      const tag =
+        q.source === 'screenshot' ? 'Screenshot' : q.source === 'pasted' ? 'Pasted' : at ? time(at) : ''
       out.push('<div class="qa">')
       out.push(`<div class="q">${tag ? `<span class="tag">${esc(tag)}</span>` : ''}${para(q.question)}</div>`)
       if (q.questionMeaning) out.push(`<div class="m">${para(q.questionMeaning)}</div>`)
-      out.push(`<div class="a">${para(q.result!.answer)}</div>`)
+      out.push(`<div class="a">${q.view === 'prepared' && q.prepared ? '<span class="tag">Prepared</span>' : ''}${para(shownAnswer(q))}</div>`)
       out.push('</div>')
     }
   }

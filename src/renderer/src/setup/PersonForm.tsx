@@ -18,7 +18,8 @@ export function PersonForm({
   initial,
   takenNames,
   onSave,
-  onClose
+  onClose,
+  focusKey
 }: {
   /** Empty when adding a new person. */
   initialName: string
@@ -27,6 +28,8 @@ export function PersonForm({
   takenNames: string[]
   onSave: (name: string, details: Partial<PersonDetails>) => void
   onClose: () => void
+  /** The detail to put the cursor in when the form opens (from the profile meter). */
+  focusKey?: keyof PersonDetails
 }) {
   const [name, setName] = useState(initialName)
   const [details, setDetails] = useState<Partial<PersonDetails>>(initial)
@@ -95,7 +98,7 @@ export function PersonForm({
                   <label key={f.key} className={`person-field${f.long ? ' wide' : ''}`}>
                     <span>{f.label}</span>
                     {f.options ? (
-                      <select value={details[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
+                      <select autoFocus={f.key === focusKey} value={details[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
                         <option value="">{f.placeholder}</option>
                         {f.options.map((o) => (
                           <option key={o} value={o}>
@@ -106,12 +109,18 @@ export function PersonForm({
                     ) : f.long ? (
                       <textarea
                         rows={3}
+                        autoFocus={f.key === focusKey}
                         value={details[f.key] ?? ''}
                         placeholder={f.placeholder}
                         onChange={(e) => set(f.key, e.target.value)}
                       />
                     ) : (
-                      <input value={details[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => set(f.key, e.target.value)} />
+                      <input
+                        autoFocus={f.key === focusKey}
+                        value={details[f.key] ?? ''}
+                        placeholder={f.placeholder}
+                        onChange={(e) => set(f.key, e.target.value)}
+                      />
                     )}
                   </label>
                 ))}

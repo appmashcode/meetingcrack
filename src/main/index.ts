@@ -43,6 +43,7 @@ import { getLocalLlmStatus, installLocalLlm, onLocalLlmStatus, refreshLocalLlm, 
 import { getLocalSttStatus, installLocalStt, onLocalSttStatus, refreshLocalStt, startLocalStt, stopLocalStt } from './whisper'
 import { pauseDownloads, setModelsDir } from './localTools'
 import { systemInfo } from './system'
+import { deleteAllMeetings, deleteMeeting, getMeeting, listMeetings, purgeOldMeetings, saveMeeting, searchMeetings } from './history'
 
 export const APP_NAME = 'BridgeTalk'
 const APP_ID = 'com.bridgetalk.app'
@@ -505,7 +506,9 @@ function registerIpc(): void {
   ipcMain.handle('settings:save', (_e, next: Settings) => {
     const before = getSettings().startWithWindows
     const wasPinned = getSettings().overlayPinned
+    const keptDays = getSettings().historyDays
     const saved = saveSettings(next)
+    if (saved.historyDays !== keptDays) purgeOldMeetings(saved.historyDays)
     // Another models folder: the engines look for their files there from now on.
     if (setModelsDir(saved.modelsDir)) {
       stopLocalStt()
@@ -621,6 +624,19 @@ function registerIpc(): void {
   ipcMain.handle('ai:compose', (_e, req) => ai.compose(req))
   ipcMain.handle('ai:skills', (_e, req) => withEngine(() => ai.skills(req)))
   ipcMain.handle('ai:summary', (_e, req) => ai.summarize(req))
+  ipcMain.handle('ai:story', (_e, req) => withEngine(() => ai.writeStory(req)))
+  ipcMain.handle('ai:prepare', (_e, req) => withEngine(() => ai.prepare(req)))
+
+  ipcMain.handle('history:save', (_e, rec) => {
+    const res = saveMeeting(rec)
+    purgeOldMeetings(getSettings().historyDays)
+    return res
+  })
+  ipcMain.handle('history:list', () => listMeetings())
+  ipcMain.handle('history:get', (_e, id: string) => getMeeting(id))
+  ipcMain.handle('history:search', (_e, query: string) => searchMeetings(query))
+  ipcMain.handle('history:delete', (_e, id: string) => deleteMeeting(id))
+  ipcMain.handle('history:clear', () => deleteAllMeetings())
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
   // What was copied last: a screenshot wins over text, because Win+Shift+S puts only an image there.
@@ -688,6 +704,8 @@ if (!app.requestSingleInstanceLock()) {
     importEnvProviders()
     // The folder the user chose for the AI models, before the engines look for their files.
     setModelsDir(getSettings().modelsDir)
+    // Meetings older than the user wants to keep are deleted when the app starts.
+    purgeOldMeetings(getSettings().historyDays)
     // Speech-to-text on this computer: loaded while the window is open or listening (syncLocalStt).
     onLocalSttStatus(() => pushState())
     // The local AI (last backup) is only loaded during a live session.

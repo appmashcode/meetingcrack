@@ -2,17 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AnswerLength,
   AnswerResult,
+  ApiResult,
   AnswerStyle,
   ComposeResult,
   ExplainResult,
   HistoryItem,
+  MeetingRecord,
+  PreparedAnswer,
   Settings,
   Speaker,
   SummaryResult,
   TranscriptLine
 } from '@shared/types'
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
+import { isMultipleChoice } from '@shared/choice'
+import { matchPrepared } from '@shared/match'
+import { shownAnswer } from '../lib/answer'
 import { buildNotes, notesName } from '../lib/notes'
+import { MODE_INFO } from '../lib/options'
 import { randomFiller } from '../lib/phrases'
 
 export type SessionStatus = 'idle' | 'starting' | 'listening' | 'paused' | 'stopped'
@@ -38,6 +45,42 @@ export interface Suggestion {
   extrasLoading?: boolean
   error?: string
   explain?: { status: 'loading' | 'done' | 'error'; data?: ExplainResult; error?: string }
+  /** An answer written before the meeting for a question like this one: shown at once. */
+  prepared?: PreparedAnswer
+  /** Which answer the card shows when there is a prepared one: it, or the one written now. */
+  view?: 'prepared' | 'fresh'
+  /** The answer was started while the other person was still finishing the question. */
+  early?: boolean
+}
+
+/** An answer started from a question that was still being spoken. */
+interface EarlyAnswer {
+  token: string
+  question: string
+  language: string
+  text: string
+  promise: Promise<ApiResult<{ answer: string }>>
+}
+
+/** Stream owner of an early answer that no card has taken yet. */
+const EARLY = '#early'
+
+const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+
+/**
+ * True when the finished question is the one the early answer was started for: the same words,
+ * give or take two (Whisper may add or drop a word once it hears the end).
+ */
+export function sameQuestion(early: string, final: string): boolean {
+  const a = words(early)
+  const b = words(final)
+  if (!a.length || !b.length) return false
+  if (Math.abs(a.length - b.length) > 2) return false
+  const inB = new Set(b)
+  const inA = new Set(a)
+  const shared = a.filter((w) => inB.has(w)).length / a.length
+  const covered = b.filter((w) => inA.has(w)).length / b.length
+  return shared >= 0.9 && covered >= 0.85
 }
 
 export interface AsyncState<T> {
@@ -78,7 +121,6 @@ export function looksLikeQuestion(text: string): boolean {
 
 /** True when a line mostly repeats what the other person said in the last few seconds. */
 function isEcho(text: string, lines: LiveLine[], at: number): boolean {
-  const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
   const mine = words(text)
   if (!mine.length) return false
   return lines.some((l) => {
@@ -126,6 +168,10 @@ export function useSession(
   const answerTokens = useRef(new Map<string, string>())
   const streamOwners = useRef(new Map<string, string>())
   const lastToast = useRef<{ message: string; at: number }>({ message: '', at: 0 })
+  const earlyRef = useRef<EarlyAnswer | null>(null)
+  const partialRef = useRef<ReturnType<typeof window.api.transcribe> | null>(null) // reading of the last short pause
+  // Names this meeting in the history; a new one for every Start.
+  const meetingIdRef = useRef('')
 
   settingsRef.current = settings
 
@@ -211,26 +257,33 @@ export function useSession(
 
   // ---------- answers ----------
   const runAnswer = useCallback(
-    async (id: string) => {
+    async (id: string, early?: EarlyAnswer) => {
       const sug = suggestionsRef.current.find((s) => s.id === id)
       if (!sug) return
-      const token = uid()
+      const token = early?.token ?? uid()
       // Stop the answer this one replaces, so it stops using the Groq limit.
       const previous = answerTokens.current.get(id)
       if (previous && streamOwners.current.has(previous)) void window.api.cancelAnswer(previous)
       answerTokens.current.set(id, token)
       streamOwners.current.set(token, id)
       pendingDeltas.current.delete(id) // pieces of the answer this one replaces
-      patchSuggestion(id, { status: 'loading', error: undefined, result: undefined, extrasLoading: false })
-      const res = await window.api.answer({
-        streamId: token,
-        question: sug.question,
-        language: sug.language,
-        history: history(sug.lineId),
-        length: sug.length,
-        style: sug.style,
-        simplify: sug.simplify
+      // An early answer already has its first words: they show at once and the rest streams on.
+      patchSuggestion(id, {
+        status: 'loading',
+        error: undefined,
+        result: early?.text ? { answer: early.text, meaning: '', pronunciation: [] } : undefined,
+        extrasLoading: false
       })
+      const res = await (early?.promise ??
+        window.api.answer({
+          streamId: token,
+          question: sug.question,
+          language: sug.language,
+          history: history(sug.lineId),
+          length: sug.length,
+          style: sug.style,
+          simplify: sug.simplify
+        }))
       streamOwners.current.delete(token)
       if (answerTokens.current.get(id) !== token) return // a newer request replaced this one
       // The full answer is set below: pieces still waiting for a frame would repeat its end.
@@ -276,6 +329,11 @@ export function useSession(
     }
     const off = window.api.onAnswerDelta(({ streamId, text }) => {
       const id = streamOwners.current.get(streamId)
+      if (id === EARLY) {
+        // No card yet: keep the words until the question is finished and a card takes them.
+        if (earlyRef.current?.token === streamId) earlyRef.current.text += text
+        return
+      }
       if (!id || answerTokens.current.get(id) !== streamId) return
       pending.set(id, (pending.get(id) ?? '') + text)
       if (!frame) frame = requestAnimationFrame(flush)
@@ -287,8 +345,17 @@ export function useSession(
   }, [setSuggestions])
 
   const createSuggestion = useCallback(
-    (question: string, language: string, lineId?: string, questionMeaning?: string, source?: Suggestion['source']): string => {
+    (
+      question: string,
+      language: string,
+      lineId?: string,
+      questionMeaning?: string,
+      source?: Suggestion['source'],
+      early?: EarlyAnswer
+    ): string => {
       const s = settingsRef.current
+      // A question answered before the meeting shows that answer at once; a fresh one is still written.
+      const prepared = isMultipleChoice(question) ? null : matchPrepared(question, s.prepared[s.mode])
       const sug: Suggestion = {
         id: uid(),
         lineId,
@@ -300,11 +367,14 @@ export function useSession(
         style: s.answerStyle,
         simplify: false,
         filler: randomFiller(language),
-        status: 'loading'
+        status: 'loading',
+        prepared: prepared ?? undefined,
+        view: prepared ? 'prepared' : undefined,
+        early: !!early
       }
       setSuggestions((prev) => [...prev, sug])
       setActive(suggestionsRef.current.length - 1)
-      void runAnswer(sug.id)
+      void runAnswer(sug.id, early)
       return sug.id
     },
     [runAnswer, setActive, setSuggestions]
@@ -389,10 +459,20 @@ export function useSession(
     (changes: Partial<Pick<Suggestion, 'length' | 'style' | 'simplify'>> = {}) => {
       const sug = activeSuggestion()
       if (!sug) return
-      patchSuggestion(sug.id, changes)
+      // Asking for a new answer means the one written now, not the prepared one.
+      patchSuggestion(sug.id, { ...changes, ...(sug.prepared ? { view: 'fresh' as const } : {}) })
       void runAnswer(sug.id)
     },
     [patchSuggestion, runAnswer]
+  )
+
+  /** Shows the prepared answer or the one written now, on a card that has both. */
+  const showView = useCallback(
+    (view: 'prepared' | 'fresh') => {
+      const sug = activeSuggestion()
+      if (sug?.prepared) patchSuggestion(sug.id, { view })
+    },
+    [patchSuggestion]
   )
 
   const setLength = useCallback(
@@ -440,17 +520,47 @@ export function useSession(
   const turnText = useCallback((line: LiveLine): string => {
     const all = linesRef.current.filter((l) => l.text)
     const idx = all.findIndex((l) => l.id === line.id)
-    const parts = [line.text]
-    let prevTs = line.ts
-    for (let i = idx - 1; i >= 0 && parts.length < 3; i--) {
-      const l = all[i]
+    return joinTurn(line.text, line.ts, idx >= 0 ? all.slice(0, idx) : all)
+  }, [])
+
+  /** `text` (said at `ts`) with the other person's unanswered lines just before it. */
+  const joinTurn = (text: string, ts: number, before: LiveLine[]): string => {
+    const parts = [text]
+    let prevTs = ts
+    for (let i = before.length - 1; i >= 0 && parts.length < 3; i--) {
+      const l = before[i]
       if (l.speaker !== 'them' || prevTs - l.ts > TURN_GAP_MS) break
       if (suggestionsRef.current.some((s) => s.lineId === l.id)) break // already answered
       parts.unshift(l.text)
       prevTs = l.ts
     }
     return parts.join(' ')
+  }
+
+  /** Stops an early answer that no card took (the question turned out different). */
+  const dropEarly = useCallback(() => {
+    const early = earlyRef.current
+    if (!early) return
+    earlyRef.current = null
+    if (streamOwners.current.get(early.token) === EARLY) {
+      streamOwners.current.delete(early.token)
+      void window.api.cancelAnswer(early.token)
+    }
   }, [])
+
+  /** Takes the early answer if it was started for this question; otherwise stops it. */
+  const takeEarly = useCallback(
+    (question: string): EarlyAnswer | undefined => {
+      const early = earlyRef.current
+      if (early && sameQuestion(early.question, question)) {
+        earlyRef.current = null
+        return early
+      }
+      dropEarly()
+      return undefined
+    },
+    [dropEarly]
+  )
 
   const processTheirLine = useCallback(
     async (line: LiveLine) => {
@@ -461,8 +571,11 @@ export function useSession(
       // Fast path: obvious question → start the answer now, in parallel with translation.
       let startedEarly = false
       if (s.autoAnswer && isLive() && looksLikeQuestion(line.text)) {
-        createSuggestion(turnText(line), line.language || meetingLanguage(), line.id)
+        const question = turnText(line)
+        createSuggestion(question, line.language || meetingLanguage(), line.id, undefined, undefined, takeEarly(question))
         startedEarly = true
+      } else {
+        dropEarly()
       }
 
       if (!translate && !s.autoAnswer) return
@@ -492,22 +605,81 @@ export function useSession(
         createSuggestion(question || line.text, line.language || meetingLanguage(), line.id, translation)
       }
     },
-    [createSuggestion, history, meetingLanguage, patchLine, patchSuggestion, toast, turnText]
+    [createSuggestion, dropEarly, history, meetingLanguage, patchLine, patchSuggestion, takeEarly, toast, turnText]
+  )
+
+  /** The last words of the conversation: they help Whisper spell names and terms the same way. */
+  const recentWords = (now: number): string =>
+    linesRef.current
+      .filter((l) => l.text && now - l.ts < 90_000)
+      .slice(-2)
+      .map((l) => l.text)
+      .join(' ')
+
+  /**
+   * A short pause while the other person is talking: read what they said so far and, if it is a
+   * finished question, start the answer now. When the line is complete a moment later and is the
+   * same question, its card takes this answer, which is already on its way.
+   */
+  const onPartial = useCallback(
+    async (wav: ArrayBuffer) => {
+      const s = settingsRef.current
+      if (!s.preAnswer || !s.autoAnswer || statusRef.current !== 'listening') return
+      const now = Date.now()
+      const pending = window.api.transcribe({ audio: wav, speaker: 'them', prompt: recentWords(now) || undefined, partial: true })
+      partialRef.current = pending
+      const res = await pending
+      if (!res.ok || statusRef.current !== 'listening') return
+      const text = res.data.text.trim()
+      const count = words(text).length
+      // Whisper adds the question mark only when the question sounds finished.
+      const finished = /[?？؟]\s*$/.test(text) || (looksLikeQuestion(text) && count >= 6)
+      if (!text || count < 3 || !finished) return
+      const question = joinTurn(text, now, linesRef.current.filter((l) => l.text))
+      if (earlyRef.current && sameQuestion(earlyRef.current.question, question)) return
+      dropEarly()
+      // A multiple-choice question, or one with a prepared answer, needs no head start.
+      if (isMultipleChoice(question) || matchPrepared(question, s.prepared[s.mode])) return
+      const token = uid()
+      streamOwners.current.set(token, EARLY)
+      const language = res.data.language || meetingLanguage()
+      earlyRef.current = {
+        token,
+        question,
+        language,
+        text: '',
+        promise: window.api.answer({
+          streamId: token,
+          question,
+          language,
+          history: history(),
+          length: s.answerLength,
+          style: s.answerStyle,
+          simplify: false
+        })
+      }
+      // Nobody took it: stop it before it uses more of the limit.
+      const mine = earlyRef.current
+      setTimeout(() => earlyRef.current === mine && dropEarly(), 10_000)
+    },
+    [dropEarly, history, meetingLanguage]
   )
 
   const onUtterance = useCallback(
-    async (speaker: Speaker, wav: ArrayBuffer) => {
+    async (speaker: Speaker, wav: ArrayBuffer, asPartial = false) => {
       const id = uid()
       // Insert a placeholder now so lines stay in the order they were spoken.
       const now = Date.now()
-      // The last words of the conversation help Whisper spell names and technical terms the same way.
-      const prompt = linesRef.current
-        .filter((l) => l.text && now - l.ts < 90_000)
-        .slice(-2)
-        .map((l) => l.text)
-        .join(' ')
+      const prompt = recentWords(now)
       setLines((prev) => [...prev, { id, speaker, text: '', language: '', ts: now, pending: true }])
-      const res = await window.api.transcribe({ audio: wav, speaker, prompt: prompt || undefined })
+      // Nothing was said after the short pause: the words are the ones being read for the early
+      // answer, so wait for that instead of making Whisper read the same audio twice.
+      const partial = asPartial && speaker === 'them' ? partialRef.current : null
+      partialRef.current = null
+      let res = partial ? await partial : null
+      if (!res || !res.ok || !res.data.text) {
+        res = await window.api.transcribe({ audio: wav, speaker, prompt: prompt || undefined })
+      }
       if (!res.ok || !res.data.text) {
         setLines((prev) => prev.filter((l) => l.id !== id))
         if (!res.ok) toast(res.error)
@@ -560,6 +732,8 @@ export function useSession(
     setStatus('starting')
     // A new meeting: new notes file.
     startedAtRef.current = Date.now()
+    meetingIdRef.current = `${startedAtRef.current.toString(36)}-${uid()}`
+    dropEarly()
     notesPathRef.current = null
     setNotesPath(null)
     setLines(() => [])
@@ -571,7 +745,9 @@ export function useSession(
 
     const makeCapture = (speaker: Speaker, stream: MediaStream): AudioCapture =>
       new AudioCapture(stream, {
-        onUtterance: (wav) => void onUtterance(speaker, wav),
+        onUtterance: (wav, asPartial) => void onUtterance(speaker, wav, asPartial),
+        // Only the other person's questions are answered, so only their speech is read early.
+        onPartial: speaker === 'them' ? (wav) => void onPartial(wav) : undefined,
         onLevel: (level, speaking) => {
           const l = levelsRef.current
           levelsRef.current =
@@ -604,16 +780,17 @@ export function useSession(
     }
     setStatus('listening')
     return null
-  }, [flushSettings, onUtterance, setActive, setLines, setStatus, setSuggestions, stopCaptures, toast])
+  }, [dropEarly, flushSettings, onPartial, onUtterance, setActive, setLines, setStatus, setSuggestions, stopCaptures, toast])
 
   const stop = useCallback(async () => {
+    dropEarly()
     await stopCaptures()
     // Something to keep: lines that were heard, or questions that were pasted in.
     const said = linesRef.current.some((l) => l.text.trim())
     const pasted = suggestionsRef.current.some((s) => s.source)
     setStatus(said || pasted ? 'stopped' : 'idle')
-    if (settingsRef.current.saveNotes && (said || pasted)) void saveNotesRef.current()
-  }, [setStatus, stopCaptures])
+    if (said || pasted) void saveNotesRef.current()
+  }, [dropEarly, setStatus, stopCaptures])
 
   const togglePause = useCallback(() => {
     if (statusRef.current !== 'listening' && statusRef.current !== 'paused') return
@@ -623,6 +800,7 @@ export function useSession(
   }, [setStatus])
 
   const reset = useCallback(() => {
+    dropEarly()
     setLines(() => [])
     setSuggestions(() => [])
     setActive(-1)
@@ -631,7 +809,7 @@ export function useSession(
     setStatus('idle')
     notesPathRef.current = null
     setNotesPath(null)
-  }, [setActive, setLines, setStatus, setSuggestions])
+  }, [dropEarly, setActive, setLines, setStatus, setSuggestions])
 
   // ---------- composer and summary ----------
   const runCompose = useCallback(
@@ -666,12 +844,49 @@ export function useSession(
     return res.ok ? res.data : res.error
   }, [meetingLanguage])
 
+  /** This meeting as it is kept in the history. */
+  const meetingRecord = (endedAt: number, summary?: SummaryResult): MeetingRecord => {
+    const s = settingsRef.current
+    const project = ((s.contexts[s.mode] as unknown as Record<string, string>).project ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean)
+    const label = MODE_INFO[s.mode].label
+    return {
+      id: meetingIdRef.current || `${startedAtRef.current.toString(36)}-${uid()}`,
+      startedAt: startedAtRef.current,
+      endedAt,
+      mode: s.mode,
+      title: project ? `${label} · ${project.length > 70 ? project.slice(0, 67) + '…' : project}` : label,
+      lines: linesRef.current
+        .filter((l) => l.text.trim())
+        .map((l) => ({ speaker: l.speaker, text: l.text, translation: l.translation, ts: l.ts })),
+      qa: suggestionsRef.current
+        .filter((q) => shownAnswer(q))
+        .map((q) => ({
+          question: q.question,
+          answer: shownAnswer(q),
+          source: q.source,
+          ts: linesRef.current.find((l) => l.id === q.lineId)?.ts
+        })),
+      summary,
+      notesPath: notesPathRef.current ?? undefined
+    }
+  }
+
   /**
    * When a meeting ends: save everything said right away (so nothing is lost even if the AI is
-   * slow), then write the summary, show it, and add it to the same file.
+   * slow) as a PDF and in the history, then write the summary, show it, and add it to both.
    */
   const saveMeetingNotes = async (): Promise<void> => {
+    const { saveNotes, saveHistory } = settingsRef.current
+    if (!saveNotes && !saveHistory) return
     const endedAt = Date.now()
+    const keep = async (summary?: SummaryResult): Promise<void> => {
+      if (!saveHistory) return
+      const res = await window.api.saveMeeting(meetingRecord(endedAt, summary))
+      if (!res.ok) toast(res.error)
+    }
     const write = async (extra: Parameters<typeof buildNotes>[0]['summary'] | string | undefined): Promise<string | null> => {
       const html = buildNotes({
         settings: settingsRef.current,
@@ -695,10 +910,13 @@ export function useSession(
       setNotesPath(res.data.path)
       return res.data.path
     }
-    const path = await write(undefined)
+    const path = saveNotes ? await write(undefined) : null
+    await keep()
     if (path) toast('Meeting notes (PDF) saved in Downloads › Meetings', { label: 'Open', run: () => void window.api.openNotes(path) })
+    else if (saveHistory && !saveNotes) toast('Meeting saved in History')
     const summary = await runSummary()
-    await write(summary)
+    if (saveNotes) await write(summary)
+    await keep(typeof summary === 'object' ? summary : undefined)
   }
   const saveNotesRef = useRef(saveMeetingNotes)
   saveNotesRef.current = saveMeetingNotes
@@ -759,6 +977,7 @@ export function useSession(
     reset,
     answerLine,
     regenerate,
+    showView,
     setLength,
     setStyle,
     simplify,

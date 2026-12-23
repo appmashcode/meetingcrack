@@ -291,7 +291,7 @@ export function LiveView({
 
       <div className={`live-body ${dockOpen ? '' : 'dock-closed'}`}>
         <div className="live-main">
-          <SuggestionCard session={session} />
+          <SuggestionCard session={session} settings={settings} onSettings={onSettings} />
         </div>
 
         <div className="dock">

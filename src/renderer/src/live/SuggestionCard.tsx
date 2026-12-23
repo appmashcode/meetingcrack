@@ -1,8 +1,11 @@
-import type { PronunciationTip } from '@shared/types'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import type { PronunciationTip, Settings } from '@shared/types'
 import { isMultipleChoice, pickedOptions } from '@shared/choice'
+import { factSources, findUnbacked, splitByFlags } from '@shared/factGuard'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
+import { Teleprompter } from './Teleprompter'
 
 const LENGTHS = [
   { value: 'short', label: 'S', title: 'Short' },
@@ -24,9 +27,34 @@ export function Pronunciation({ tips }: { tips: PronunciationTip[] }) {
   )
 }
 
-export function SuggestionCard({ session }: { session: Session }) {
+export function SuggestionCard({
+  session,
+  settings,
+  onSettings
+}: {
+  session: Session
+  settings: Settings
+  onSettings: (patch: Partial<Settings>) => void
+}) {
   const { suggestions, activeIndex } = session
   const sug = suggestions[activeIndex]
+  const [prompting, setPrompting] = useState(false)
+  // Another question closes the reading guide.
+  useEffect(() => setPrompting(false), [sug?.id, sug?.view])
+
+  const view = sug?.prepared ? (sug.view ?? 'prepared') : 'fresh'
+  const text = !sug ? '' : view === 'prepared' ? sug.prepared!.answer : (sug.result?.answer ?? '')
+  const streaming = !!sug && view === 'fresh' && sug.status === 'loading'
+  const choice = !!sug && isMultipleChoice(sug.question)
+
+  // Details in the answer that the user never wrote down: checked once the answer is complete.
+  const sources = useMemo(() => factSources(settings), [settings])
+  const theirLines = session.lines
+  const flags = useMemo(() => {
+    if (!sug || !text || streaming || choice) return []
+    const heard = theirLines.filter((l) => l.speaker === 'them' && l.text).map((l) => ({ speaker: l.speaker, text: l.text }))
+    return findUnbacked(text, sources, sug.question, heard)
+  }, [sug, text, streaming, choice, sources, theirLines])
 
   if (!sug) {
     const listening = session.status === 'listening'
@@ -63,7 +91,7 @@ export function SuggestionCard({ session }: { session: Session }) {
   }
 
   const loading = sug.status === 'loading'
-  const result = sug.result
+  const result = view === 'fresh' ? sug.result : undefined
 
   return (
     <section className="suggestion">
@@ -74,6 +102,12 @@ export function SuggestionCard({ session }: { session: Session }) {
               <span className="q-source">
                 <Icon name={sug.source === 'screenshot' ? 'image' : 'copy'} size={11} />
                 {sug.source === 'screenshot' ? 'Screenshot' : 'Pasted'}
+              </span>
+            )}
+            {sug.early && (
+              <span className="q-source early" title="The answer was started while the question was still being asked">
+                <Icon name="bolt" size={11} />
+                Early
               </span>
             )}
             {sug.question}
@@ -107,8 +141,48 @@ export function SuggestionCard({ session }: { session: Session }) {
         )}
       </div>
 
-      <div className={`answer ${loading ? 'loading' : ''}`}>
-        {loading && !result && (
+      {sug.prepared && (
+        <div className="ans-views" role="tablist" aria-label="Which answer">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'prepared'}
+            className={view === 'prepared' ? 'on' : ''}
+            onClick={() => session.showView('prepared')}
+            title={`Written before the meeting for: ${sug.prepared.question}`}
+          >
+            <Icon name="check" size={13} /> Prepared
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'fresh'}
+            className={view === 'fresh' ? 'on' : ''}
+            onClick={() => session.showView('fresh')}
+            title="Written now for the exact question"
+          >
+            {loading ? <Spinner small /> : <Icon name="sparkle" size={13} />} Written now
+          </button>
+          {view === 'prepared' && <span className="ans-for">for: {sug.prepared.question}</span>}
+        </div>
+      )}
+
+      <div className={`answer ${streaming ? 'loading' : ''}`}>
+        {view === 'prepared' &&
+          (prompting ? (
+            <Teleprompter
+              text={text}
+              wpm={settings.promptWpm}
+              onWpm={(promptWpm) => onSettings({ promptWpm })}
+              follow={settings.captureMic}
+              readLevels={session.readLevels}
+              lines={session.lines}
+              onClose={() => setPrompting(false)}
+            />
+          ) : (
+            <AnswerText text={text} flags={flags} />
+          ))}
+        {loading && !result && view === 'fresh' && (
           <p className="filler">
             <Spinner small />
             <span>
@@ -135,16 +209,33 @@ export function SuggestionCard({ session }: { session: Session }) {
                 ))}
               </div>
             )}
-            <p className="answer-text">
-              {result.answer}
-              {loading && <span className="caret" />}
-            </p>
+            {prompting && !streaming ? (
+              <Teleprompter
+                text={result.answer}
+                wpm={settings.promptWpm}
+                onWpm={(promptWpm) => onSettings({ promptWpm })}
+                follow={settings.captureMic}
+                readLevels={session.readLevels}
+                lines={session.lines}
+                onClose={() => setPrompting(false)}
+              />
+            ) : (
+              <AnswerText text={result.answer} flags={flags} caret={loading} />
+            )}
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
             {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
             <Pronunciation tips={result.pronunciation} />
           </>
         )}
-        {sug.status === 'error' && !result && (
+        {flags.length > 0 && !prompting && (
+          <p className="fact-note">
+            <Icon name="alert" size={13} />
+            <span>
+              Not in your details: <b>{[...new Set(flags.map((f) => f.text))].join(', ')}</b>. Say it only if it is true.
+            </span>
+          </p>
+        )}
+        {sug.status === 'error' && !result && view === 'fresh' && (
           <div className="msg err">
             {sug.error}{' '}
             <button type="button" className="link" onClick={() => session.regenerate()}>
@@ -203,6 +294,15 @@ export function SuggestionCard({ session }: { session: Session }) {
         <span className="spacer" />
         <button
           type="button"
+          className={`icon-btn ${prompting ? 'on' : ''}`}
+          title={prompting ? 'Close the reading guide' : 'Reading guide: lights up the words at speaking speed'}
+          onClick={() => setPrompting(!prompting)}
+          disabled={!text || streaming || choice}
+        >
+          <Icon name="prompter" size={16} />
+        </button>
+        <button
+          type="button"
           className={`icon-btn ${sug.simplify ? 'on' : ''}`}
           title="Simplify (Ctrl+Shift+S)"
           onClick={session.simplify}
@@ -238,5 +338,23 @@ export function SuggestionCard({ session }: { session: Session }) {
         </button>
       </div>
     </section>
+  )
+}
+
+/** The answer, with details the user never wrote down marked so they are checked before saying them. */
+function AnswerText({ text, flags, caret }: { text: string; flags: ReturnType<typeof findUnbacked>; caret?: boolean }) {
+  return (
+    <p className="answer-text">
+      {splitByFlags(text, flags).map((p, i) =>
+        p.flag ? (
+          <mark key={i} className="fact-flag" title="This is not in your details. Check it before you say it.">
+            {p.text}
+          </mark>
+        ) : (
+          <Fragment key={i}>{p.text}</Fragment>
+        )
+      )}
+      {caret && <span className="caret" />}
+    </p>
   )
 }

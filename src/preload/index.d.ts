@@ -14,6 +14,13 @@ import type {
   ExplainResult,
   HotkeyAction,
   ImportedFile,
+  MeetingHit,
+  MeetingMeta,
+  MeetingRecord,
+  PreparedAnswer,
+  PrepareRequest,
+  StoryDraft,
+  StoryRequest,
   PublicAccount,
   PublicState,
   Settings,
@@ -60,6 +67,18 @@ export interface Api {
   /** Skills & Portfolio notes written from the role alone. */
   generateSkills(req: SkillsRequest): Promise<ApiResult<{ text: string }>>
   summary(req: SummaryRequest): Promise<ApiResult<SummaryResult>>
+  /** A STAR story written from rough notes (any language). */
+  writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>>
+  /** Likely questions with answers (up to 5 a call), or answers to the questions given. */
+  prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAnswer, 'id'>[]>>
+
+  /** Meeting history, kept on this computer. */
+  saveMeeting(rec: MeetingRecord): Promise<ApiResult<{ id: string }>>
+  listMeetings(): Promise<MeetingMeta[]>
+  getMeeting(id: string): Promise<MeetingRecord | null>
+  searchMeetings(query: string): Promise<MeetingHit[]>
+  deleteMeeting(id: string): Promise<void>
+  clearMeetings(): Promise<void>
 
   copy(text: string): Promise<void>
   /** Saves meeting notes as a PDF in Downloads\Meetings; pass the earlier path to update the same file. */

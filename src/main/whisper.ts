@@ -257,14 +257,17 @@ export function transcribeLocal(
   wav: ArrayBuffer,
   languageCode?: string,
   prompt?: string,
-  urgent = false
+  urgent = false,
+  partial = false
 ): Promise<TranscriptionOut> {
   if (!localSttReady()) return Promise.reject(new Error('Local Whisper is not running'))
+  // A look at speech still going on is only worth it when Whisper is free: finished lines come first.
+  if (partial && (working || waiting.length)) return Promise.resolve({ text: '', language: '', noSpeechProb: 1 })
   return new Promise((resolve, reject) => {
     waiting.push({
       urgent,
       run: () =>
-        inference(wav, languageCode, prompt, 12_000)
+        inference(wav, languageCode, prompt, partial ? 4_000 : 12_000)
           .then(resolve, reject)
           .finally(() => {
             working = false

@@ -10,8 +10,12 @@ import type {
   ExplainResult,
   ExtrasRequest,
   ExtrasResult,
+  PreparedAnswer,
+  PrepareRequest,
   PronunciationTip,
   SkillsRequest,
+  StoryDraft,
+  StoryRequest,
   SummaryRequest,
   SummaryResult,
   TranscribeRequest,
@@ -38,6 +42,8 @@ import {
   explainPrompt,
   skillsPrompt,
   extrasPrompt,
+  preparePrompt,
+  storyPrompt,
   summaryPrompt
 } from './prompts'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
@@ -258,6 +264,14 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     // Whisper copies the style and spelling of the prompt: recent words keep names and terms right.
     const words = glossary(s)
     const prompt = [words, req.prompt?.slice(-160)].filter(Boolean).join(' ') || undefined
+    if (req.partial) {
+      // Only on this computer: a look at unfinished speech must not spend the Groq limit.
+      if (!s.localStt || !localSttReady()) return { text: '', language: '', engine: 'local' as const }
+      const part = await transcribeLocal(req.audio, code, prompt, true, true)
+      const t = part.text.toLowerCase().replace(/[!?.,\s]+$/g, '').trim()
+      const noise = !part.text || HALLUCINATIONS.has(t) || echoesPrompt(part.text, req.prompt, words)
+      return { text: noise ? '' : part.text, language: forced && req.speaker === 'them' ? forced.name : languageName(part.language), engine: 'local' as const }
+    }
     let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null
     let engine: ListenerId = 'local'
     let firstError: unknown = null
@@ -493,6 +507,61 @@ export function skills(req: SkillsRequest): Promise<ApiResult<{ text: string }>>
     const text = str(r.text).replace(/\*\*/g, '')
     if (!text) throw new Error('The AI returned nothing. Please try again.')
     return { text }
+  })
+}
+
+/** A STAR story written from the user's rough notes. */
+export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
+  return wrap(async () => {
+    const notes = str(req.notes)
+    if (notes.length < 15) throw new Error('Write a few lines about what happened first.')
+    const s = getSettings()
+    const [system, user] = storyPrompt(s, notes, str(req.title))
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.3, maxTokens: 700 }
+    )
+    const draft = {
+      title: str(r.title).slice(0, 120),
+      situation: str(r.situation),
+      task: str(r.task),
+      action: str(r.action),
+      result: str(r.result)
+    }
+    if (!draft.situation && !draft.action) throw new Error('The AI returned nothing. Please try again.')
+    return draft
+  })
+}
+
+/** Likely questions with answers, a few at a time (each call stays well inside the time limit). */
+export function prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAnswer, 'id'>[]>> {
+  return wrap(async () => {
+    const s = getSettings()
+    const questions = (Array.isArray(req.questions) ? req.questions : []).map(str).filter(Boolean).slice(0, 5)
+    const count = Math.min(5, Math.max(1, Number(req.count) || 5))
+    const skip = (Array.isArray(req.skip) ? req.skip : []).map(str).filter(Boolean)
+    const [system, user] = preparePrompt(s, count, skip, questions)
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.25, maxTokens: 260 * (questions.length || count) }
+    )
+    const items = (Array.isArray(r.items) ? r.items : [])
+      .map((x) => ({ question: str(x?.question), answer: str(x?.answer).replace(/^["“]|["”]$/g, '') }))
+      .filter((x) => x.question && x.answer)
+    // Answers to given questions keep the user's own wording of the question.
+    const out = questions.length ? questions.map((q, i) => ({ question: q, answer: items[i]?.answer ?? '' })).filter((x) => x.answer) : items
+    if (!out.length) throw new Error('The AI returned nothing. Please try again.')
+    return out.slice(0, questions.length || count)
   })
 }
 
