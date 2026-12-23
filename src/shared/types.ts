@@ -145,6 +145,11 @@ export interface Settings {
   saveHistory: boolean
   /** Delete saved meetings after this many days; 0 keeps them. */
   historyDays: number
+  /**
+   * Interview Mode was folded into Client Call: its fields and prepared answers were moved over
+   * once. Set so that happens only once.
+   */
+  interviewMerged: boolean
 }
 
 /** One limit Groq reported for a model, e.g. requests per day or tokens per minute. */

@@ -14,7 +14,7 @@ import { isMultipleChoice } from '@shared/choice'
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
   standup: 'team standup / meeting',
-  client: 'call with a freelance client'
+  client: 'client call or job interview'
 }
 
 const MODE_RULES: Record<MeetingMode, string> = {
@@ -23,7 +23,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
+    'This is a call with a client or a job interview: tell from the conversation and the project or job details which one it is. Show skills and experience from the skills and portfolio that match the project or job. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") and questions about similar work, tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. With a client, be helpful and reassuring and show you understood the requirement. Never commit to a price, salary, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when a client describes a requirement and it is unclear, end with one short clarifying question; other questions get a plain answer with no question back, unless the interviewer asked whether you have questions.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
@@ -142,9 +142,9 @@ export function contextBlock(s: Settings): string {
     add('Custom instructions', c.custom)
   } else {
     const c = s.contexts.client
-    add('Project details', c.project)
-    add('Skills and portfolio', c.skills)
-    add('Rates and availability', c.rates)
+    add('Skills and portfolio', c.skills, MAX_CV)
+    add('Project or job details', c.project)
+    add('Rates, salary and availability', c.rates)
     add('Custom instructions', c.custom)
   }
   if (s.mode !== 'standup') {

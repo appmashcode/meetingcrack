@@ -20,13 +20,16 @@ export const LENGTH_HINTS: Record<AnswerLength, string> = {
   long: 'A full answer with details and examples.'
 }
 
-// Shown in this order on the Meeting page.
+/** The meeting types offered on the Meeting page, in this order. */
+export const SHOWN_MODES: MeetingMode[] = ['client', 'standup']
+
 export const MODE_INFO: Record<MeetingMode, { label: string; icon: string; description: string }> = {
   client: {
-    label: 'Client Call',
+    label: 'Client Call / Interview Mode',
     icon: 'briefcase',
-    description: 'Freelance client calls: project, skills, rates and deadlines.'
+    description: 'Client calls and job interviews: your skills, the project or job, rates or salary, and availability.'
   },
+  // No longer offered (folded into the one above); kept so old meetings in History keep their name.
   interview: {
     label: 'Interview Mode',
     icon: 'user',
