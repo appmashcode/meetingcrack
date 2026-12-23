@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
 import { Group, Section } from './settingsUi'
 import { PersonForm, filledCount } from './PersonForm'
+import { removePerson, renamePerson, switchPerson } from '@shared/people'
 import { MODE_INFO, ROLE_GROUPS, SHOWN_MODES } from '../lib/options'
 import { defaultSkills } from '../lib/roleSkills'
 import { profileScore, type ProfileTarget } from '../lib/profileScore'
@@ -271,6 +272,8 @@ export function ModePage({
   const [person, setPerson] = useState<string | null>(null)
   const [focusKey, setFocusKey] = useState<keyof PersonDetails | undefined>(undefined)
   const [newStory, setNewStory] = useState(false)
+  // After a person is deleted: a note with Undo under the name.
+  const [nameMsg, setNameMsg] = useState<{ text: string; undo: Partial<Settings> } | null>(null)
   const onlyLocal =
     settings.backups.local && !settings.backups.groq && !settings.backups.cloudflare && !settings.backups.gemini
   const { name, role } = settings.profile
@@ -290,8 +293,11 @@ export function ModePage({
   const keep = (list: string[], ...items: string[]): string[] => [
     ...new Set([...list, ...items.filter((x) => x && x.trim())])
   ]
-  const setName = (next: string): void =>
-    update({ profile: { ...settings.profile, name: next }, saved: { ...settings.saved, names: keep(settings.saved.names, name, next) } })
+  // Another name brings that person's own role, fields, stories and prepared answers.
+  const setName = (next: string): void => {
+    setNameMsg(null)
+    update(switchPerson(settings, next))
+  }
   // A new role brings its own skills: the ones the user wrote for it before, or ready-made ones.
   // What was written for the old role is kept, so switching back brings it again.
   const setRole = (next: string): void => {
@@ -328,6 +334,13 @@ export function ModePage({
     })
   }
 
+  // The note after deleting a person stays long enough to undo, then goes.
+  useEffect(() => {
+    if (!nameMsg) return
+    const t = setTimeout(() => setNameMsg(null), 20000)
+    return () => clearTimeout(t)
+  }, [nameMsg])
+
   // Success notes (with Undo) fade away by themselves after a few seconds; errors stay.
   useEffect(() => {
     if (!importMsg || importMsg.error) return
@@ -335,14 +348,11 @@ export function ModePage({
     return () => clearTimeout(t)
   }, [importMsg])
 
-  // Deleting the name or role in use clears it, so nothing deleted stays on screen.
+  // Deleting a person deletes everything of theirs, so it can be undone for a while.
   const removeName = (item: string): void => {
-    const details = { ...settings.saved.details }
-    delete details[item]
-    update({
-      profile: { ...settings.profile, name: name === item ? '' : name },
-      saved: { ...settings.saved, names: settings.saved.names.filter((n) => n !== item), details }
-    })
+    const before = { profile: settings.profile, contexts: settings.contexts, stories: settings.stories, prepared: settings.prepared, saved: settings.saved }
+    update(removePerson(settings, item))
+    setNameMsg({ text: `${item} and everything saved for them was deleted.`, undo: before })
   }
 
   // Adding a person picks them; renaming moves their details to the new name.
@@ -353,10 +363,14 @@ export function ModePage({
     if (Object.keys(info).length) details[next] = info
     else delete details[next]
     const list = settings.saved.names.map((n) => (n === old ? next : n))
-    update({
-      profile: { ...settings.profile, name: !old || name === old ? next : name },
-      saved: { ...settings.saved, names: keep(list, ...(name && name !== old ? [name] : []), next), details }
-    })
+    const saved = { ...settings.saved, ...renamePerson(settings, old, next), names: keep(list, ...(name && name !== old ? [name] : []), next), details }
+    if (!old && next !== name) {
+      // A new person: picked at once, with their own empty page.
+      const moved = switchPerson({ ...settings, saved }, next)
+      update({ ...moved, saved: { ...moved.saved!, details } })
+    } else {
+      update({ profile: { ...settings.profile, name: name === old ? next : name }, saved })
+    }
     setPerson(null)
   }
   const myDetails = name ? settings.saved.details[name] : undefined
@@ -480,6 +494,21 @@ export function ModePage({
                   <Icon name={detailsFilled ? 'user' : 'plus'} size={13} />
                   {detailsFilled ? `Your details · ${detailsFilled} of ${PERSON_FIELDS.length} filled` : 'Add interview details (job, experience, education…)'}
                 </button>
+              )}
+              {nameMsg && (
+                <span className="ctx-msg">
+                  {nameMsg.text}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      update(nameMsg.undo)
+                      setNameMsg(null)
+                    }}
+                  >
+                    Undo
+                  </button>
+                </span>
               )}
             </div>
             <div className="form-field">

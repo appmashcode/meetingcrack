@@ -67,6 +67,18 @@ export interface SavedPeople {
   details: Record<string, Partial<PersonDetails>>
   /** Skills the user wrote for each role, per meeting type ("client|Role"), so switching back brings them again. */
   skills: Record<string, string>
+  /** Everything of the saved names that are not in use now, put away until they are picked again. */
+  workspaces: Record<string, Workspace>
+}
+
+/** One person's own data: what the Meeting page shows for them. */
+export interface Workspace {
+  role: string
+  contexts: MeetingContexts
+  stories: Story[]
+  prepared: Record<MeetingMode, PreparedAnswer[]>
+  /** Their saved skills per role and meeting type (see SavedPeople.skills). */
+  skills: Record<string, string>
 }
 
 /** A real example from the user's work, kept ready for "tell me about a time..." questions. */
