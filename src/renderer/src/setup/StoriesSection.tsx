@@ -228,7 +228,7 @@ function StoryForm({
                 rows={3}
                 value={notes}
                 autoFocus={adding}
-                placeholder="Example: Pichle saal ek delivery app pe kaam kiya, offline hone pe data gum ho jata tha. Maine local queue lagayi, crash 40% kam ho gaye."
+                placeholder="Example: Last year I worked on a delivery app. Orders were lost when the phone went offline. I added a local queue that synced later, and crashes dropped by 40%."
                 onChange={(e) => setNotes(e.target.value)}
               />
             </label>
