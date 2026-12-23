@@ -22,6 +22,7 @@ import type {
   StoryDraft,
   StoryRequest,
   ReadyAnswerRequest,
+  FieldRequest,
   PublicAccount,
   PublicState,
   Settings,
@@ -71,6 +72,7 @@ export interface Api {
   /** A STAR story written from rough notes (any language). */
   writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>>
   writeReadyAnswer(req: ReadyAnswerRequest): Promise<ApiResult<string>>
+  writeField(req: FieldRequest): Promise<ApiResult<string>>
   /** Likely questions with answers (up to 5 a call), or answers to the questions given. */
   prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAnswer, 'id'>[]>>
 

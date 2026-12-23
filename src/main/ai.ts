@@ -12,6 +12,7 @@ import type {
   ExtrasResult,
   PreparedAnswer,
   PrepareRequest,
+  FieldRequest,
   PronunciationTip,
   ReadyAnswerRequest,
   SkillsRequest,
@@ -47,6 +48,7 @@ import {
   customInstructions,
   preparePrompt,
   spokenWords,
+  fieldPrompt,
   readyAnswerPrompt,
   storyPrompt,
   summaryPrompt
@@ -559,6 +561,28 @@ function withoutCopies(text: string, draft: StoryDraft, key: keyof StoryDraft): 
     return !others.some((o) => w.filter((x) => o.has(x)).length / w.length >= 0.8 && (o.size <= 8 || w.length >= 4))
   })
   return kept.join(' ').trim()
+}
+
+/** Custom Instructions or Rate & Availability, from everything the user filled in. */
+export function writeField(req: FieldRequest): Promise<ApiResult<string>> {
+  return wrap(async () => {
+    if (req?.key !== 'custom' && req?.key !== 'rates') throw new Error('Unknown box.')
+    const s = getSettings()
+    if (req.key === 'rates' && s.mode === 'standup') throw new Error('Standups have no rates.')
+    const [system, user] = fieldPrompt(s, { key: req.key, current: str(req.current) })
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.3, maxTokens: 900 }
+    )
+    const text = str(r.text).replace(/\*\*/g, '')
+    if (!text) throw new Error('The AI returned nothing. Please try again.')
+    return text
+  })
 }
 
 /** One "Ready answers" box of "Your details". */

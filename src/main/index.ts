@@ -648,6 +648,7 @@ function registerIpc(): void {
   ipcMain.handle('ai:summary', (_e, req) => ai.summarize(req))
   ipcMain.handle('ai:story', (_e, req) => withEngine(() => ai.writeStory(req)))
   ipcMain.handle('ai:readyAnswer', (_e, req) => withEngine(() => ai.writeReadyAnswer(req)))
+  ipcMain.handle('ai:field', (_e, req) => withEngine(() => ai.writeField(req)))
   ipcMain.handle('ai:prepare', (_e, req) => withEngine(() => ai.prepare(req)))
 
   ipcMain.handle('history:save', (_e, rec) => {

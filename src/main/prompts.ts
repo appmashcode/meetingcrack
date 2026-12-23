@@ -3,6 +3,7 @@ import type {
   AnswerStyle,
   HistoryItem,
   MeetingMode,
+  FieldRequest,
   ReadyAnswerRequest,
   Settings,
   Story,
@@ -305,6 +306,58 @@ Return only JSON:
  * Notes for "Skills & Portfolio" from the role alone. The CV is deliberately not used: the user
  * attaches their own material when they want it in.
  */
+const FIELD_TASKS: Record<'client' | 'standup', Record<FieldRequest['key'], string>> = {
+  client: {
+    custom: [
+      'Write the "Custom Instructions": what the user tells the assistant that writes their answers live in client calls and job interviews. Written as the user, to the assistant, in short plain paragraphs (5-8), for example "When someone asks me to introduce myself, …".',
+      'Cover, using the details below:',
+      '- the introduction: how long it should be when spoken (keep a time the user already gave, otherwise about 45-60 seconds) and which of their experience, skills and strengths to highlight,',
+      '- what to bring forward in general: their strongest skills and the stories that show them (these notes are used for every meeting, so do not describe one particular job),',
+      '- the tone: simple, confident English that sounds natural; not too formal, not too technical,',
+      '- what to avoid: promising what they cannot do, inventing experience, very long answers,',
+      '- how to answer about where and how they work (location, remote or on-site) when the details say it.'
+    ].join('\n'),
+    rates: [
+      'Write the "Rate & Availability" notes: how the assistant should answer questions about money and time in client calls and job interviews. Written as the user, to the assistant, in short plain paragraphs.',
+      'Cover, using the details below:',
+      '- pricing for clients: a clear approach (for example ask for their budget first, then suggest a fair price that can win the project); a rate or price only if the user wrote one,',
+      '- salary in interviews: how to answer expected salary (a figure only if the user wrote one; otherwise say it is open to discussion and ask for their range),',
+      '- availability: when they can start (notice period), remote or on-site, location and time zone; never say full-time, part-time or a number of hours unless the details say it,',
+      '- deadlines: never promise a delivery date before the scope is clear.'
+    ].join('\n')
+  },
+  standup: {
+    custom: 'Write the "Custom Instructions" for team standups and meetings: what the user tells the assistant that writes their updates. Short plain paragraphs, as the user to the assistant: how to give an update (done, next, blockers), the tone, how long to speak, and what to avoid (vague answers, blaming others). Use the details below.',
+    rates: ''
+  }
+}
+
+/** Custom Instructions or Rate & Availability, from everything the user filled in. */
+export function fieldPrompt(s: Settings, req: FieldRequest): string[] {
+  const mode = s.mode === 'standup' ? 'standup' : 'client'
+  const current = req.current.trim()
+  // The box being written is left out of the details (it comes as "their version" instead), and so
+  // is the job post: these notes serve every meeting, and models retold the job as past work.
+  const blank = { ...s.contexts[s.mode], [req.key]: '', ...(mode === 'client' ? { project: '' } : {}) }
+  const details = contextBlock({ ...s, contexts: { ...s.contexts, [s.mode]: blank } as Settings['contexts'] })
+  const system = [
+    `You help ${s.profile.name || 'the user'}${s.profile.role ? `, a ${s.profile.role},` : ''} set up an assistant that writes what they say in meetings.`,
+    FIELD_TASKS[mode][req.key],
+    'Rules:',
+    '- Base everything on the details below. Never invent prices, salaries, hours, dates, employers, clients, projects or years.',
+    '- Write it complete and ready to use: no square brackets, no blanks, no lists of options.',
+    '- Plain text: no markdown, no bold, no headings with symbols.',
+    current
+      ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every rule, fact and number in it is true and must stay, in English. Then make it clearer and add what is missing.'
+      : '',
+    'Return only JSON: {"text": "..."}'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [`User details:\n${details}`, current ? `Their version:\n${clip(current, 3000)}` : ''].filter(Boolean).join('\n\n')
+  return [system, user]
+}
+
 export function skillsPrompt(role: string, name: string): string[] {
   const system = [
     'You write the "Skills & Portfolio" notes a freelancer keeps ready for client calls.',

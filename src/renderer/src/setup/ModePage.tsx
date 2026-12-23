@@ -39,13 +39,13 @@ const FIELDS: Record<MeetingMode, FieldDef[]> = {
     { key: 'dailyUpdate', label: 'Daily Update', placeholder: 'Yesterday: finished the login API.\nToday: integrating the frontend.\nBlockers: none.', rows: 5 },
     { key: 'agenda', label: 'Agenda / Topic', placeholder: 'What is today\'s meeting about?', rows: 3 },
     { key: 'currentTasks', label: 'Current Tasks', placeholder: 'Jira tickets, features, deadlines…', rows: 4, importable: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native.', rows: 3 }
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native.', rows: 3, generate: true }
   ],
   client: [
     { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Do not lower the price. I want remote work.', rows: 4 },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Do not lower the price. I want remote work.', rows: 4, generate: true },
     { key: 'project', label: 'Project / Job Details', placeholder: 'Paste the client\'s project, or the job post and the company.', rows: 5, importable: true },
-    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or expected salary. Available 30 hours/week. Can start in 2 weeks.', rows: 4 }
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or expected salary. Available 30 hours/week. Can start in 2 weeks.', rows: 4, generate: true }
   ]
 }
 
@@ -386,10 +386,15 @@ export function ModePage({
     })
 
   const generate = async (key: string): Promise<void> => {
-    if (!role) return setImportMsg({ field: key, text: 'Choose your role first (About you).', error: true })
+    if (key === 'skills' && !role) return setImportMsg({ field: key, text: 'Choose your role first (About you).', error: true })
     setGenerating(key)
     setImportMsg(null)
-    const res = await window.api.generateSkills({ role, name })
+    // Skills come from the role alone; the other boxes from everything filled in, keeping what is written.
+    const res =
+      key === 'skills'
+        ? await window.api.generateSkills({ role, name })
+        : await window.api.writeField({ key: key as 'custom' | 'rates', current: ctx[key] ?? '' })
+          .then((r) => (r.ok ? { ok: true as const, data: { text: r.data } } : r))
     setGenerating(null)
     if (!res.ok) return setImportMsg({ field: key, text: res.error, error: true })
     const before = ctx[key] ?? ''
@@ -581,7 +586,15 @@ export function ModePage({
                       className="btn btn-primary btn-xs"
                       disabled={generating === key}
                       onClick={() => void generate(key)}
-                      title={settings.profile.role ? `Write skills for: ${settings.profile.role}` : 'Choose your role first'}
+                      title={
+                        key !== 'skills'
+                          ? value.trim()
+                            ? 'Write it better from your details, keeping what you wrote'
+                            : 'Write it from your details'
+                          : settings.profile.role
+                            ? `Write skills for: ${settings.profile.role}`
+                            : 'Choose your role first'
+                      }
                     >
                       {generating === key ? <Spinner small /> : <Icon name="sparkle" size={14} />}
                       {generating === key ? 'Writing…' : 'Generate with AI'}
