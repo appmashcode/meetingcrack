@@ -4041,3 +4041,38 @@ button.hist-item:hover,
 .prep-body .fact-note {
   margin-top: 0;
 }
+
+/* Story form: a small AI button beside each part's name */
+.story-part-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.story-part-label label {
+  cursor: default;
+}
+.story-part-ai {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.story-part-ai:hover:not(:disabled) {
+  background: var(--accent-soft, rgba(0, 103, 192, 0.08));
+  border-color: var(--accent-line, rgba(0, 103, 192, 0.25));
+}
+.story-part-ai:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.story-part-ai:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

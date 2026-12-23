@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { findUnbacked } from '@shared/factGuard'
 import { MAX_STORIES } from '@shared/defaults'
 import type { Settings, Story, StoryDraft } from '@shared/types'
 import { Icon } from '../components/Icon'
@@ -15,6 +16,22 @@ const PARTS: { key: keyof StoryDraft; label: string; hint: string; rows: number 
 ]
 
 const EMPTY: StoryDraft = { title: '', situation: '', task: '', action: '', result: '' }
+
+/**
+ * What a story may draw on: the user's details and their other stories. The job post is left out
+ * on purpose: it describes the job they want, not work they did.
+ */
+function storySources(s: Settings, skipId?: string): string {
+  const parts: string[] = [s.profile.name, s.profile.role]
+  const details = s.profile.name ? s.saved.details[s.profile.name] : undefined
+  if (details) parts.push(...Object.values(details).filter((v): v is string => typeof v === 'string'))
+  if (s.mode !== 'standup') {
+    const c = s.contexts[s.mode]
+    parts.push(c.skills, c.rates, c.custom)
+  }
+  for (const st of s.stories) if (st.id !== skipId) parts.push(st.title, st.situation, st.task, st.action, st.result)
+  return parts.filter(Boolean).join('\n')
+}
 
 /**
  * "My stories": real examples from the user's work. When an interviewer asks "tell me about a
@@ -91,7 +108,13 @@ export function StoriesSection({
         </button>
       </div>
       {editing && (
-        <StoryForm initial={editing === 'new' ? EMPTY : editing} adding={editing === 'new'} onSave={save} onClose={() => setEditing(null)} />
+        <StoryForm
+          initial={editing === 'new' ? EMPTY : editing}
+          adding={editing === 'new'}
+          sources={storySources(settings, editing === 'new' ? undefined : editing.id)}
+          onSave={save}
+          onClose={() => setEditing(null)}
+        />
       )}
     </Section>
   )
@@ -100,11 +123,13 @@ export function StoriesSection({
 function StoryForm({
   initial,
   adding,
+  sources,
   onSave,
   onClose
 }: {
   initial: StoryDraft
   adding: boolean
+  sources: string
   onSave: (d: StoryDraft) => void
   onClose: () => void
 }) {
@@ -116,10 +141,18 @@ function StoryForm({
     result: initial.result
   })
   const [notes, setNotes] = useState('')
-  const [writing, setWriting] = useState(false)
+  // Which part the AI is writing: 'all' for the big button, or one part's key.
+  const [writing, setWriting] = useState<keyof StoryDraft | 'all' | null>(null)
   const [msg, setMsg] = useState<{ text: string; error?: boolean; undo?: StoryDraft } | null>(null)
   const set = (k: keyof StoryDraft, v: string): void => setDraft((d) => ({ ...d, [k]: v }))
   const hasText = Object.values(draft).some((v) => v.trim())
+  // Details the AI wrote that are not in the notes or the user's details. Only its own words are
+  // checked (what the user types is theirs), and a detail drops off once it is edited away.
+  const [aiFlags, setAiFlags] = useState<string[]>([])
+  const odd = useMemo(() => {
+    const text = Object.values(draft).join('\n')
+    return aiFlags.filter((f) => text.includes(f))
+  }, [aiFlags, draft])
 
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
@@ -129,20 +162,41 @@ function StoryForm({
     return () => window.removeEventListener('keydown', key)
   }, [onClose, writing])
 
-  const write = async (): Promise<void> => {
-    setWriting(true)
+  const write = async (part?: keyof StoryDraft): Promise<void> => {
+    setWriting(part ?? 'all')
     setMsg(null)
-    const res = await window.api.writeStory({ notes, title: draft.title })
-    setWriting(false)
-    if (!res.ok) return setMsg({ text: res.error, error: true })
     const before = draft
-    setDraft({ ...res.data, title: res.data.title || draft.title })
+    const res = await window.api.writeStory({ notes, draft, part })
+    setWriting(null)
+    if (!res.ok) return setMsg({ text: res.error, error: true })
+    setDraft(res.data)
+    const written = (part ? [part] : (Object.keys(res.data) as (keyof StoryDraft)[])).filter((k) => res.data[k] !== before[k])
+    const known = [sources, notes, ...Object.values(before)].join('\n')
+    const found = written.flatMap((k) => findUnbacked(res.data[k], known).map((f) => f.text))
+    setAiFlags((prev) => [...new Set([...(part ? prev : []), ...found])])
     const holes = Object.values(res.data).join(' ').match(/\[[^\]]+\]/g)?.length ?? 0
     setMsg({
       text: holes ? `Done. Fill in the ${holes} part${holes > 1 ? 's' : ''} in [brackets] with the real details.` : 'Done. Check it and change anything that is not exactly right.',
       undo: before
     })
   }
+
+  /** The small button beside a part's name: writes only that part, to fit the rest. */
+  const partButton = (k: keyof StoryDraft, label: string) => (
+    <button
+      type="button"
+      className="story-part-ai"
+      disabled={!!writing}
+      title={draft[k].trim() ? `Write ${label} again with AI` : `Write ${label} with AI`}
+      aria-label={`Write ${label} with AI`}
+      onClick={(e) => {
+        e.preventDefault()
+        void write(k)
+      }}
+    >
+      {writing === k ? <Spinner small /> : <Icon name="sparkle" size={13} />}
+    </button>
+  )
 
   return (
     <div className="person-backdrop" onMouseDown={() => !writing && onClose()}>
@@ -161,7 +215,7 @@ function StoryForm({
             <Icon name="book" size={18} /> {adding ? 'Add a story' : 'Edit story'}
           </h3>
           <span className="spacer" />
-          <button type="button" className="icon-btn" onClick={onClose} title="Close" disabled={writing}>
+          <button type="button" className="icon-btn" onClick={onClose} title="Close" disabled={!!writing}>
             <Icon name="x" size={16} />
           </button>
         </header>
@@ -179,11 +233,14 @@ function StoryForm({
               />
             </label>
             <div className="story-help-row">
-              <button type="button" className="btn btn-primary btn-sm" disabled={writing || notes.trim().length < 15} onClick={() => void write()}>
-                {writing ? <Spinner small /> : <Icon name="sparkle" size={14} />}
-                {writing ? 'Writing…' : 'Help me write'}
+              <button type="button" className="btn btn-primary btn-sm" disabled={!!writing} onClick={() => void write()}>
+                {writing === 'all' ? <Spinner small /> : <Icon name="sparkle" size={14} />}
+                {writing === 'all' ? 'Writing…' : 'Generate with AI'}
               </button>
-              <span className="muted small">Only what you write is used; anything missing is left in [brackets] for you.</span>
+              <span className="muted small">
+                {notes.trim() ? 'Uses what you wrote above and your details.' : 'Uses your role, skills and details.'}{' '}
+                {Object.values(draft).every((v) => v.trim()) ? 'Writes the story again.' : 'Fills the empty boxes.'} Anything it does not know is left in [brackets].
+              </span>
             </div>
             {msg && (
               <span className={`ctx-msg${msg.error ? ' err' : ''}`}>
@@ -204,27 +261,36 @@ function StoryForm({
             )}
           </div>
 
-          <label className="person-field wide">
-            <span>Title</span>
-            <input value={draft.title} placeholder="Example: Offline sync for a delivery app" onChange={(e) => set('title', e.target.value)} />
-          </label>
+          <div className="person-field wide">
+            <span className="story-part-label">
+              <label htmlFor="story-title">Title</label> {partButton('title', 'the title')}
+            </span>
+            <input id="story-title" value={draft.title} placeholder="Example: Offline sync for a delivery app" onChange={(e) => set('title', e.target.value)} />
+          </div>
           <div className="person-grid">
             {PARTS.map((p) => (
-              <label key={p.key} className="person-field">
-                <span>{p.label}</span>
-                <textarea rows={p.rows} value={draft[p.key]} placeholder={p.hint} onChange={(e) => set(p.key, e.target.value)} />
-              </label>
+              <div key={p.key} className="person-field">
+                <span className="story-part-label">
+                  <label htmlFor={`story-${p.key}`}>{p.label}</label> {partButton(p.key, p.label)}
+                </span>
+                <textarea id={`story-${p.key}`} rows={Math.min(6, Math.max(p.rows, Math.ceil(draft[p.key].length / 52)))} value={draft[p.key]} placeholder={p.hint} onChange={(e) => set(p.key, e.target.value)} />
+              </div>
             ))}
           </div>
+          {odd.length > 0 && (
+            <p className="fact-note">
+              <Icon name="alert" size={14} /> Not in your notes or details: <b>{odd.join(', ')}</b>. Keep it only if it is true.
+            </p>
+          )}
         </div>
 
         <footer className="person-foot">
           <span className="muted">Stays on this computer and is sent only to the AI that writes your answers.</span>
           <span className="spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={writing}>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={!!writing}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={!hasText || writing}>
+          <button type="submit" className="btn btn-primary" disabled={!hasText || !!writing}>
             {adding ? 'Add story' : 'Save'}
           </button>
         </footer>

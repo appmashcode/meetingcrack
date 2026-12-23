@@ -397,8 +397,12 @@ export interface SystemInfo {
 
 /** Rough notes about something the user did, to be written as a story. */
 export interface StoryRequest {
+  /** The user's own words about what happened (any language); may be empty. */
   notes: string
-  title: string
+  /** What the form holds now: parts already written are kept and the rest fit them. */
+  draft: Omit<Story, 'id'>
+  /** Write only this part; without it, every empty part is written. */
+  part?: keyof Omit<Story, 'id'>
 }
 
 export type StoryDraft = Omit<Story, 'id'>

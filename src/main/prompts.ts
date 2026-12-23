@@ -3,7 +3,8 @@ import type {
   AnswerStyle,
   HistoryItem,
   MeetingMode,
-  Settings
+  Settings,
+  StoryDraft
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isMultipleChoice } from '@shared/choice'
@@ -271,24 +272,65 @@ export function skillsPrompt(role: string, name: string): string[] {
  * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
  * Only what the notes say is used; anything missing becomes a placeholder.
  */
-export function storyPrompt(s: Settings, notes: string, title: string): string[] {
+export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write: (keyof StoryDraft)[]): string[] {
   const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
+  const all: (keyof StoryDraft)[] = ['title', 'situation', 'task', 'action', 'result']
+  const kept = all.filter((k) => !write.includes(k) && draft[k].trim())
+  // The user's details, without their other stories (listed apart so this one is different) and
+  // without the job post: models kept retelling the job they want as work they had done.
+  const details = contextBlock({
+    ...s,
+    stories: [],
+    contexts: { ...s.contexts, interview: { ...s.contexts.interview, project: '' }, client: { ...s.contexts.client, project: '' } }
+  })
+  const others = s.stories.map((st) => st.title.trim()).filter((t) => t && t !== draft.title.trim())
   const system = [
     `You help ${who || 'the user'} prepare a real story from their work for interviews and client calls.`,
-    'The notes may be in Roman Urdu, Urdu, Hindi, broken English or a mix. Turn them into a short story in simple, spoken English, first person (I...).',
+    write.length === 1
+      ? `Write only the ${write[0]} of the story, to fit the parts already written. Do not repeat the other parts. Simple, spoken English, first person (I...).`
+      : `Write these parts: ${write.join(', ')}. Simple, spoken English, first person (I...).`,
     'Parts:',
     '- title: 3-6 words naming the story.',
     '- situation: where and when, the problem (1-2 sentences).',
     '- task: what the user had to do (1 sentence).',
     '- action: what the user did, the steps and tools (2-3 sentences).',
-    '- result: what changed, with numbers only if the notes give them (1-2 sentences).',
+    '- result: what changed (1-2 sentences).',
+    'Where the facts come from, in this order:',
+    "1. The user's notes (they may be Roman Urdu, Urdu, Hindi, broken English or a mix).",
+    '2. Parts the user already wrote: they are true and stay as they are; what you write must fit them.',
+    "3. The user's details (who they are, their skills and experience).",
     'Rules:',
-    '- Use only facts in the notes. Never invent companies, numbers, dates, tools or results.',
-    '- If a part is missing from the notes, write a short placeholder in square brackets, such as [result: how much faster] or [company name].',
+    '- Never invent employers, clients, products, numbers, percentages, dates or results. Name only tools and technologies found in the sources above.',
+    '- Where a real fact is needed and the sources do not give it, write a short placeholder in square brackets, such as [company name], [what the app did] or [result: how much faster].',
+    notes.trim() || kept.some((k) => k !== 'title')
+      ? ''
+      : [
+          '- There are no notes: you know the skills the user has, but nothing about a real event. So write a story frame for the user to complete:',
+          '  - situation: put the place and the problem in brackets, such as "At [company or project], [the problem we had].",',
+          '  - action: the steps, naming only skills from the details, with [what exactly you built] where a detail is needed,',
+          '  - result: in brackets, such as [result, e.g. pages loaded faster or fewer bugs].',
+          '- Do not add dates, places, remote work, team reactions or outcomes such as "on schedule" or "no incidents".'
+        ].join('\n'),
+    '- The result (what changed, numbers, how people reacted) must come from the notes or the parts already written. When they do not give it, the result is a placeholder in brackets, such as [result, e.g. pages loaded faster].',
+    '- Stay inside this one story: same project, same problem as the parts already written.',
+    write.length === 1 && write[0] === 'result' && !notes.trim()
+      ? '- There are no notes, so unless the parts already written say what changed, return only a placeholder for the result, such as [result, e.g. pages loaded faster].'
+      : '',
+    others.length && write.length > 1 ? `- The user already has these stories, so pick a different example: ${others.map((t) => clip(t, 80)).join('; ')}.` : '',
     '- Plain sentences, no lists or markdown.',
-    'Return only JSON: {"title": "...", "situation": "...", "task": "...", "action": "...", "result": "..."}'
-  ].join('\n')
-  const user = [title.trim() ? `Title idea: ${clip(title, 120)}` : '', `Notes:\n${clip(notes, 3000)}`].filter(Boolean).join('\n\n')
+    `Return only JSON with these keys: {${write.map((k) => `"${k}": "..."`).join(', ')}}`
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [
+    notes.trim() ? `Notes:\n${clip(notes, 3000)}` : 'Notes: (none)',
+    kept.length
+      ? `Already written (${write.length === 1 ? 'for context only: do not copy them into your answer' : 'keep'}):\n${kept.map((k) => `${k}: ${clip(draft[k], 800)}`).join('\n')}`
+      : '',
+    `User details:\n${details}`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   return [system, user]
 }
 

@@ -510,13 +510,57 @@ export function skills(req: SkillsRequest): Promise<ApiResult<{ text: string }>>
   })
 }
 
+/** Some models put the whole story, labelled, into one part: keep only that part's text. */
+function onlyPart(text: string, key: keyof StoryDraft): string {
+  const labels = /(?<!\[)\b(title|situation|task|action|result)\s*:/gi // not "[result: …]" placeholders
+  const found = [...text.matchAll(labels)]
+  if (found.length < 2) return text.replace(new RegExp(`^\\s*${key}\\s*:\\s*`, 'i'), '')
+  const at = found.findIndex((m) => m[1].toLowerCase() === key)
+  if (at < 0) return text
+  const start = found[at].index! + found[at][0].length
+  const end = at + 1 < found.length ? found[at + 1].index! : text.length
+  return text.slice(start, end).trim().replace(/[.\s]+$/, '') + '.'
+}
+
+/** Each part stays as short as the form asks: a longer one has wandered into the other parts. */
+const PART_SENTENCES: Record<keyof StoryDraft, number> = { title: 1, situation: 2, task: 2, action: 3, result: 2 }
+function capSentences(text: string, key: keyof StoryDraft): string {
+  const parts = text.split(/(?<=[.!?\]])\s+/)
+  return parts.length > PART_SENTENCES[key] ? parts.slice(0, PART_SENTENCES[key]).join(' ') : text
+}
+
+/** Sentences that repeat another part of the story (some models retell it all in one part) go. */
+function withoutCopies(text: string, draft: StoryDraft, key: keyof StoryDraft): string {
+  const wordsOf = (t: string): string[] => t.toLowerCase().match(/[a-z0-9]+/g) ?? []
+  const others = (Object.keys(draft) as (keyof StoryDraft)[])
+    .filter((k) => k !== key && draft[k])
+    .flatMap((k) => draft[k].split(/(?<=[.!?])\s+/))
+    .map((t) => new Set(wordsOf(t)))
+    .filter((s) => s.size)
+  if (!others.length) return text
+  const kept = text.split(/(?<=[.!?\]])\s+/).filter((sentence) => {
+    const w = wordsOf(sentence)
+    if (!w.length) return false
+    return !others.some((o) => w.filter((x) => o.has(x)).length / w.length >= 0.8 && (o.size <= 8 || w.length >= 4))
+  })
+  return kept.join(' ').trim()
+}
+
 /** A STAR story written from the user's rough notes. */
 export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
   return wrap(async () => {
     const notes = str(req.notes)
-    if (notes.length < 15) throw new Error('Write a few lines about what happened first.')
+    const keys = ['title', 'situation', 'task', 'action', 'result'] as const
+    const given = Object.fromEntries(keys.map((k) => [k, str(req.draft?.[k])])) as StoryDraft
     const s = getSettings()
-    const [system, user] = storyPrompt(s, notes, str(req.title))
+    const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+    const known = notes || keys.some((k) => given[k]) || s.profile.role.trim() || c?.skills.trim()
+    if (!known) throw new Error('Add your role and skills first, or write a few lines about what happened.')
+    const part = req.part && keys.includes(req.part) ? req.part : undefined
+    // One part, or every empty part (all of them, rewritten, when nothing is empty).
+    const empty = keys.filter((k) => !given[k])
+    const write = part ? [part] : empty.length ? empty : [...keys]
+    const [system, user] = storyPrompt(s, notes, given, write)
     const r = await json<Record<string, unknown>>(
       s.smartModel,
       'smart',
@@ -524,16 +568,15 @@ export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
         { role: 'system', content: system },
         { role: 'user', content: user }
       ],
-      { temperature: 0.3, maxTokens: 700 }
+      { temperature: notes ? 0.3 : 0.2, maxTokens: part ? 260 : 700 }
     )
-    const draft = {
-      title: str(r.title).slice(0, 120),
-      situation: str(r.situation),
-      task: str(r.task),
-      action: str(r.action),
-      result: str(r.result)
+    const draft = { ...given }
+    for (const k of write) {
+      draft[k] = k === 'title' ? str(r[k]).slice(0, 120) : capSentences(withoutCopies(onlyPart(str(r[k]), k), given, k), k)
     }
-    if (!draft.situation && !draft.action) throw new Error('The AI returned nothing. Please try again.')
+    if (!write.some((k) => draft[k])) throw new Error('The AI returned nothing. Please try again.')
+    // A part the AI left out keeps what the user had.
+    for (const k of write) if (!draft[k]) draft[k] = given[k]
     return draft
   })
 }
