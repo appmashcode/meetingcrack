@@ -52,6 +52,7 @@ import {
   summaryPrompt
 } from './prompts'
 import { similarity } from '@shared/match'
+import { QUESTION_BANK } from './questionBank'
 import { pickTheme } from '@shared/storyThemes'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
 import { getLocalLlmStatus, localLlmBase, localLlmReady, startLocalLlm } from './localLlm'
@@ -151,7 +152,9 @@ async function withFallback<T>(
         ? 'The local AI is not installed, and the online engines are off. Install it, or turn on Groq, in Settings.'
         : s.backups.local && local.state === 'error'
           ? `The local AI could not start (${local.message}). Turn on Groq in Settings.`
-          : 'Every answer engine is off or not set up. Turn one on in Settings.'
+          : s.backups.local
+            ? 'The local AI is not ready yet. Try again in a moment, or turn on Groq in Settings.'
+            : 'Every answer engine is off or not set up. Turn one on in Settings.'
     )
   }
   let firstError: unknown = null
@@ -495,6 +498,11 @@ export function canAnswer(): boolean {
   return targets(getSettings().smartModel, 'smart').length > 0
 }
 
+/** An online engine (not the local AI) can take a job right now. */
+export function canAnswerOnline(): boolean {
+  return targets(getSettings().smartModel, 'smart').some((t) => t.provider !== 'local')
+}
+
 /** Writes skills notes from the role alone (the CV is not used). */
 export function skills(req: SkillsRequest): Promise<ApiResult<{ text: string }>> {
   return wrap(async () => {
@@ -648,21 +656,48 @@ export function prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAns
     const questions = (Array.isArray(req.questions) ? req.questions : []).map(str).filter(Boolean).slice(0, 5)
     const count = Math.min(5, Math.max(1, Number(req.count) || 5))
     const skip = (Array.isArray(req.skip) ? req.skip : []).map(str).filter(Boolean)
-    const [system, user] = preparePrompt(s, count, skip, questions)
-    const r = await json<Record<string, unknown>>(
-      s.smartModel,
-      'smart',
-      [
-        { role: 'system', content: system },
-        { role: 'user', content: user }
-      ],
-      { temperature: 0.25, maxTokens: 320 * (questions.length || count) }
-    )
-    const items = (Array.isArray(r.items) ? r.items : [])
-      .map((x) => ({ question: str(x?.question), answer: str(x?.answer).replace(/^["“]|["”]$/g, '') }))
-      .filter((x) => x.question && x.answer)
-    // Answers to given questions keep the user's own wording of the question.
-    const out = questions.length ? questions.map((q, i) => ({ question: q, answer: items[i]?.answer ?? '' })).filter((x) => x.answer) : items
+    const ask = async (n: number, avoid: string[], given = questions): Promise<{ question: string; answer: string }[]> => {
+      const [system, user] = preparePrompt(s, n, avoid, given)
+      const r = await json<Record<string, unknown>>(
+        s.smartModel,
+        'smart',
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: user }
+        ],
+        { temperature: 0.25, maxTokens: 320 * (given.length || n) }
+      )
+      return (Array.isArray(r.items) ? r.items : [])
+        .map((x) => ({ question: str(x?.question), answer: str(x?.answer).replace(/^["“]|["”]$/g, '') }))
+        .filter((x) => x.question && x.answer)
+    }
+    let out: { question: string; answer: string }[]
+    if (questions.length) {
+      // Answers to given questions keep the user's own wording of the question.
+      const items = await ask(questions.length, [])
+      out = questions.map((q, i) => ({ question: q, answer: items[i]?.answer ?? '' })).filter((x) => x.answer)
+    } else {
+      // Small models often list the questions they were told are prepared already: those are
+      // dropped here. While the AI still comes up with new ones it is asked again; once it does
+      // not, common questions for this meeting type that are not prepared yet are answered instead.
+      out = []
+      const seen = [...skip]
+      const isNew = (q: string): boolean => !seen.some((x) => similarity(x, q) >= 0.6)
+      for (let tries = 0; tries < 2 && out.length < count; tries++) {
+        const before = out.length
+        for (const x of await ask(count - out.length, seen)) {
+          if (out.length >= count || !isNew(x.question)) continue
+          seen.push(x.question)
+          out.push(x)
+        }
+        if (out.length === before) break
+      }
+      const common = QUESTION_BANK[s.mode].filter(isNew).slice(0, count - out.length)
+      if (common.length) {
+        const items = await ask(common.length, [], common)
+        common.forEach((q, i) => items[i]?.answer && out.push({ question: q, answer: items[i].answer }))
+      }
+    }
     if (!out.length) throw new Error('The AI returned nothing. Please try again.')
     // Written five at a time, a long introduction the user asked for comes out cut short: write
     // that one again on its own, where the model keeps to the length.

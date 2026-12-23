@@ -260,16 +260,37 @@ function pushState(message = ''): void {
  * For one-off jobs outside a meeting (e.g. writing skills): when the local AI is the only engine
  * switched on, load it just for this job and unload it again afterwards.
  */
+let borrowers = 0
+let lendTimer: ReturnType<typeof setTimeout> | null = null
+/** How long the local AI stays loaded after a job outside a meeting, for the next one. */
+const LEND_IDLE_MS = 60_000
+
+/**
+ * Outside a meeting, a job (prepared answers, a story, skills…) that only the local AI can do
+ * loads it first. It stays loaded for a minute after the last job, so jobs that come in a row
+ * (prepared answers are written five at a time) do not find it shutting down or wait for it again.
+ */
 async function withEngine<T>(job: () => Promise<T>): Promise<T> {
-  const borrow = !ai.canAnswer() && getSettings().backups.local
+  const borrow = getSettings().backups.local && !ai.canAnswerOnline()
   if (borrow) {
+    borrowers++
+    if (lendTimer) clearTimeout(lendTimer)
+    lendTimer = null
     pushState()
     await startLocalLlm()
   }
   try {
     return await job()
   } finally {
-    if (borrow) syncLocalLlm()
+    if (borrow) {
+      borrowers--
+      if (!borrowers) {
+        lendTimer = setTimeout(() => {
+          lendTimer = null
+          if (!borrowers) syncLocalLlm()
+        }, LEND_IDLE_MS)
+      }
+    }
   }
 }
 
@@ -292,7 +313,8 @@ function syncLocalStt(): void {
 /** The local AI holds ~3 GB of the graphics card: keep it loaded only while it can be needed. */
 function syncLocalLlm(): void {
   if (isLive && getSettings().backups.local) void startLocalLlm().then(() => (isLive ? ai.primeLocal() : undefined))
-  else stopLocalLlm()
+  // A job outside the meeting is still using it (or may come again in a moment): it stops after that.
+  else if (!borrowers && !lendTimer) stopLocalLlm()
 }
 
 function setLive(live: boolean): void {
