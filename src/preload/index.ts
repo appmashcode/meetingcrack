@@ -45,6 +45,16 @@ const api: Api = {
   compose: (req) => ipcRenderer.invoke('ai:compose', req),
   generateSkills: (req) => ipcRenderer.invoke('ai:skills', req),
   summary: (req) => ipcRenderer.invoke('ai:summary', req),
+  writeStory: (req) => ipcRenderer.invoke('ai:story', req),
+  writeReadyAnswer: (req) => ipcRenderer.invoke('ai:readyAnswer', req),
+  prepare: (req) => ipcRenderer.invoke('ai:prepare', req),
+
+  saveMeeting: (rec) => ipcRenderer.invoke('history:save', rec),
+  listMeetings: () => ipcRenderer.invoke('history:list'),
+  getMeeting: (id) => ipcRenderer.invoke('history:get', id),
+  searchMeetings: (query) => ipcRenderer.invoke('history:search', query),
+  deleteMeeting: (id) => ipcRenderer.invoke('history:delete', id),
+  clearMeetings: () => ipcRenderer.invoke('history:clear'),
 
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   saveNotes: (req) => ipcRenderer.invoke('notes:save', req),

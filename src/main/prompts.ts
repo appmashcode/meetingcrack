@@ -3,7 +3,9 @@ import type {
   AnswerStyle,
   HistoryItem,
   MeetingMode,
-  Settings
+  ReadyAnswerRequest,
+  Settings,
+  StoryDraft
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isMultipleChoice } from '@shared/choice'
@@ -16,17 +18,51 @@ const MODE_LABEL: Record<MeetingMode, string> = {
 
 const MODE_RULES: Record<MeetingMode, string> = {
   interview:
-    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions use a short situation, action, result flow, but keep it conversational. Do not end by asking the interviewer a question unless they asked whether you have questions.',
+    'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow but put a placeholder such as [your example] where the real event goes instead of inventing one. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
     'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
   client:
-    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
+    'This is a call with a freelance client. Be helpful and reassuring and show you understood the requirement. When they ask about similar work, use a fitting story from My stories if there is one. Never commit to a price, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise use a placeholder. Only when the client describes a requirement and it is unclear, end with one short clarifying question; questions about you or how you work get a plain answer with no question back.'
 }
 
 const LENGTH_RULES: Record<AnswerLength, string> = {
   short: '1-2 sentences, about 15-30 words.',
   medium: '3-4 sentences, about 40-70 words.',
   long: '5-7 sentences, about 90-140 words.'
+}
+
+const WORDS_PER_MINUTE = 130
+
+/** The custom instructions of the current meeting type. */
+const customOf = (s: Settings): string => (s.mode === 'standup' ? s.contexts.standup.custom : s.contexts[s.mode].custom) ?? ''
+
+/**
+ * A speaking time the user asked for in their own instructions ("45–60 seconds", "about 2
+ * minutes"), turned into words, so the model does not have to guess how long that is.
+ */
+export function spokenWords(custom: string): { min: number; max: number } | null {
+  const m = custom.match(/(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?))?\s*(seconds?|secs?|minutes?|mins?)\b/i)
+  if (!m) return null
+  const unit = /^m/i.test(m[3]) ? 60 : 1
+  const lo = Number(m[1]) * unit
+  const hi = Number(m[2] ?? m[1]) * unit
+  if (!lo || hi > 600) return null
+  return { min: Math.round((lo * WORDS_PER_MINUTE) / 60), max: Math.round((hi * WORDS_PER_MINUTE) / 60) }
+}
+
+/** The custom instructions of a meeting type, for code outside this file. */
+export const customInstructions = (s: Settings): string => customOf(s)
+
+export function spokenLengthRule(custom: string): string {
+  const m = custom.match(/(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?))?\s*(seconds?|secs?|minutes?|mins?)\b/i)
+  if (!m) return ''
+  const unit = /^m/i.test(m[3]) ? 60 : 1
+  const lo = Number(m[1]) * unit
+  const hi = Number(m[2] ?? m[1]) * unit
+  if (!lo || hi > 600) return ''
+  const words = (sec: number): number => Math.round((sec * WORDS_PER_MINUTE) / 60 / 5) * 5
+  const range = lo === hi ? `about ${words(lo)} words` : `at least ${words(lo)} and at most ${words(hi)} words`
+  return `The user's custom instructions ask for ${m[0].trim()} of speaking: that is ${range}. Give that length to the answers the instruction is about (for example an introduction), even when it is much longer than the length rule, and count the words; other answers keep the length rule.`
 }
 
 const STYLE_RULES: Record<AnswerStyle, string> = {
@@ -110,6 +146,22 @@ export function contextBlock(s: Settings): string {
     add('Rates and availability', c.rates)
     add('Custom instructions', c.custom)
   }
+  if (s.mode !== 'standup') {
+    const stories = s.stories
+      .map((st, i) => {
+        const bits = [
+          ['Situation', st.situation],
+          ['Task', st.task],
+          ['Action', st.action],
+          ['Result', st.result]
+        ]
+          .filter(([, v]) => v.trim())
+          .map(([k, v]) => `${k}: ${clip(v, 600)}`)
+        return bits.length ? `${i + 1}. ${st.title.trim() || 'Story'}\n${bits.join('\n')}` : ''
+      })
+      .filter(Boolean)
+    if (stories.length) parts.push(`### My stories (real examples the user can tell)\n${stories.join('\n\n')}`)
+  }
   return parts.length ? parts.join('\n\n') : '(no context given)'
 }
 
@@ -151,7 +203,7 @@ Rules:
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. If a specific detail is needed but unknown, write a short placeholder in square brackets such as [number] or [project name] that the user fills in while speaking.
 - ${MODE_RULES[s.mode]}
-- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
 Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.
 
@@ -249,4 +301,142 @@ export function skillsPrompt(role: string, name: string): string[] {
   ].join('\n')
   const user = [`Role: ${clip(role, 200)}`, name ? `Name: ${clip(name, 100)}` : ''].filter(Boolean).join('\n')
   return [system, user]
+}
+
+/**
+ * A short STAR story from the user's rough notes (often Roman Urdu or broken English).
+ * Only what the notes say is used; anything missing becomes a placeholder.
+ */
+export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write: (keyof StoryDraft)[]): string[] {
+  const who = [s.profile.name, s.profile.role].filter(Boolean).join(', ')
+  const all: (keyof StoryDraft)[] = ['title', 'situation', 'task', 'action', 'result']
+  const kept = all.filter((k) => !write.includes(k) && draft[k].trim())
+  // The user's details, without their other stories (listed apart so this one is different) and
+  // without the job post: models kept retelling the job they want as work they had done.
+  const details = contextBlock({
+    ...s,
+    stories: [],
+    contexts: { ...s.contexts, interview: { ...s.contexts.interview, project: '' }, client: { ...s.contexts.client, project: '' } }
+  })
+  const others = s.stories.map((st) => st.title.trim()).filter((t) => t && t !== draft.title.trim())
+  const system = [
+    `You help ${who || 'the user'} prepare a real story from their work for interviews and client calls.`,
+    write.length === 1
+      ? `Write only the ${write[0]} of the story, to fit the parts already written. Do not repeat the other parts. Simple, spoken English, first person (I...).`
+      : `Write these parts: ${write.join(', ')}. Simple, spoken English, first person (I...).`,
+    'Parts:',
+    '- title: 3-6 words naming the story.',
+    '- situation: where and when, the problem (1-2 sentences).',
+    '- task: what the user had to do (1 sentence).',
+    '- action: what the user did, the steps and tools (2-3 sentences).',
+    '- result: what changed (1-2 sentences).',
+    'Where the facts come from, in this order:',
+    "1. The user's notes (they may be Roman Urdu, Urdu, Hindi, broken English or a mix).",
+    '2. Parts the user already wrote: they are true and stay as they are; what you write must fit them.',
+    "3. The user's details (who they are, their skills and experience).",
+    'Rules:',
+    '- Write a complete, ready-to-say story with no square brackets and no blanks. Fill every gap from the details yourself:',
+    '  - the place: the current company from the details (or "as a freelancer" when that is what they are), or else "a client project" or "one of my projects",',
+    '  - the work: what someone with the user\'s job title and skills builds, using their portfolio, experience and other details,',
+    '  - the result: the kind of change that work brings (pages load faster, fewer bugs, less manual work, a feature users liked).',
+    '- Never invent company or client names, exact numbers, percentages or dates: when the sources do not give them, say it in general words instead ("much faster", "a few months").',
+    '- Name only tools and technologies found in the sources, and pick one: never "X or Y".',
+    '- Stay inside this one story: same project, same problem as the parts already written.',
+    others.length && write.length > 1 ? `- The user already has these stories, so pick a different example: ${others.map((t) => clip(t, 80)).join('; ')}.` : '',
+    '- Plain sentences, no lists or markdown.',
+    `Return only JSON with these keys: {${write.map((k) => `"${k}": "..."`).join(', ')}}`
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [
+    notes.trim() ? `Notes:\n${clip(notes, 3000)}` : 'Notes: (none)',
+    kept.length
+      ? `Already written (${write.length === 1 ? 'for context only: do not copy them into your answer' : 'keep'}):\n${kept.map((k) => `${k}: ${clip(draft[k], 800)}`).join('\n')}`
+      : '',
+    `User details:\n${details}`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  return [system, user]
+}
+
+const READY_TASKS: Record<ReadyAnswerRequest['key'], string> = {
+  about:
+    'Write the answer to "Tell me about yourself": 3-4 sentences. Who the user is (job title, years of experience), what they build and with which tools, what they are good at, and what kind of work they want next.',
+  strengths:
+    'Write the answer to "What are your strengths?": 2-3 strengths, each with a short proof from the details (a skill, a story, a tool), in 3-4 sentences.',
+  whyChange:
+    'Write the answer to "Why are you looking for a change?" (also asked as "Why did you leave?"): 2-3 sentences. First read "Current company" and "Notice period": when they show the user has already left (words like previously, former, ex-, left, or an immediate start), start with that fact plainly, with the company and when they left if given, such as "I left Crowdbotics in November 2026, and now I am looking for…"; when they are still there, say why they want to move on. Then the next step they want. Positive and forward-looking: growth, bigger or new kinds of work, using their skills more. Never negative about the current or last employer, and no personal reasons (money, problems) unless the user wrote them.'
+}
+
+/** A "Ready answers" box of "Your details", from the rest of the form, the skills and the stories. */
+export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[] {
+  const facts = PERSON_FIELDS.filter((f) => f.key !== req.key && req.details[f.key]?.trim()).map(
+    (f) => `- ${f.label}: ${clip(req.details[f.key]!, 600)}`
+  )
+  const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+  const stories = s.stories
+    .map((st) => [st.title, st.situation, st.action, st.result].filter((v) => v.trim()).join(' '))
+    .filter(Boolean)
+  const current = req.details[req.key]?.trim() ?? ''
+  const system = [
+    `You help ${req.name || 'the user'}, a non-native speaker, get ready for interviews and client calls.`,
+    READY_TASKS[req.key],
+    'Rules:',
+    "- The user's own instructions below come first: when they say how an answer should be (length, tone, what to highlight), follow them.",
+    req.key === 'about' && spokenLengthRule(customOf(s)) ? `- ${spokenLengthRule(customOf(s))}` : '',
+    '- What the user will SAY: first person, simple spoken English, plain sentences, no lists or markdown.',
+    '- Base it on the facts given below. Never invent employers, clients, products, years, numbers or tools.',
+    '- No claims the facts do not make: nothing like "never failed", "under heavy load", "praised by the client" or "led the team" unless it is written below. A story keeps its own project; do not mix two stories.',
+    '- Write a complete, ready-to-say answer with no square brackets and no blanks. Where a detail is not given, say it in general words that are true for someone with these details (for example "the kind of products I want to build next is …" from their skills), never a made-up company, client, number or date.',
+    '- Name only tools and technologies found below, and pick one: never "X or Y".',
+    "- \"Job / project\" details describe the job the user wants, not work they did, so they are not given here.",
+    current
+      ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every fact and reason in it is true and must stay, in English, said plainly: for example a company closing down is a fine reason to give. Then write it better.'
+      : '',
+    'Return only JSON: {"text": "..."}'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [
+    `Name: ${req.name || '(not given)'}${s.profile.role ? `\nRole: ${s.profile.role}` : ''}`,
+    facts.length ? `Details:\n${facts.join('\n')}` : 'Details: (none)',
+    c?.skills.trim() ? `Skills and portfolio:\n${clip(c.skills, 3000)}` : '',
+    stories.length ? `Stories from their work:\n${stories.map((t) => `- ${clip(t, 400)}`).join('\n')}` : '',
+    customOf(s).trim() ? `Their own instructions for answers (follow them):\n${clip(customOf(s), 1500)}` : '',
+    current ? `Their version:\n${clip(current, 1500)}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  return [system, user]
+}
+
+/**
+ * Questions likely in the coming meeting, each with the answer the user would say, written with
+ * the same rules as live answers. With `questions` given, only those are answered.
+ */
+export function preparePrompt(s: Settings, count: number, skip: string[], questions: string[]): string[] {
+  const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : ''].filter(Boolean).join(', ')
+  const task = questions.length
+    ? `Write the answer the user would say to each of these questions:\n${questions.map((q, i) => `${i + 1}. ${clip(q, 300)}`).join('\n')}`
+    : `List the ${count} questions the other person is most likely to ask in this ${modeLabel(s.mode)}, based on the job or project details and the role, most likely first. Mix the usual opening questions with questions about the specific job or project and the skills it needs. Then write the answer the user would say to each.${skip.length ? `\nThese are prepared already, so ask different ones:\n${skip.slice(0, 20).map((q) => `- ${clip(q, 160)}`).join('\n')}` : ''}`
+  const system = `You prepare ${who}, a non-native speaker, for a ${modeLabel(s.mode)}. ${task}
+
+Rules for each answer:
+- What the user will SAY, first person, in English.
+- Length: ${LENGTH_RULES[s.answerLength]}
+- Style: ${STYLE_RULES[s.answerStyle]}
+- Plain spoken sentences that are easy to say, no lists, markdown or emojis.
+- Answer the question directly in the first sentence.
+- Use facts from the CONTEXT only. These answers are read before the meeting and must be true, so never invent employers, projects, products, clients, numbers, percentages, dates, prices or tools that are not in the CONTEXT.
+- A question about past work (a project, a challenge, a result) uses a story or project from the CONTEXT. When none fits, keep the answer general and put placeholders where the real facts go, such as [project name], [what you built], [result, e.g. 30% faster].
+- Name only tools and technologies listed in the CONTEXT.
+- ${MODE_RULES[s.mode]}
+- The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length or the style, follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
+
+Return only JSON: {"items": [{"question": "...", "answer": "..."}]}
+
+CONTEXT:
+${contextBlock(s)}`
+  return [system, questions.length ? 'Write the answers now.' : `Write the ${count} questions and answers now.`]
 }

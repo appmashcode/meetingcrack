@@ -1,4 +1,4 @@
-import type { ListenerId, MeetingMode, PersonDetails, ProviderId, Settings } from './types'
+import type { ListenerId, MeetingMode, PersonDetails, PreparedAnswer, ProviderId, Settings, Story } from './types'
 
 /**
  * The "Your details" form: what interviewers often ask. Shared so the AI gets the same labels.
@@ -51,6 +51,13 @@ export const PERSON_FIELDS: {
     long: true
   }
 ]
+
+/** Most stories kept: more would crowd what the AI reads for every answer. */
+export const MAX_STORIES = 6
+/** Most prepared answers per meeting type. */
+export const MAX_PREPARED = 20
+export const WPM_RANGE = { min: 80, max: 200, step: 10 }
+export const HISTORY_DAYS = [0, 7, 30, 90]
 
 /** Lowest meeting-window opacity: below this the text cannot be read at all. */
 export const MIN_OPACITY = 0.3
@@ -143,7 +150,13 @@ export const DEFAULT_SETTINGS: Settings = {
     interview: { skills: '', custom: STARTER_TEXT.interview!.custom, project: '', rates: '' },
     standup: { dailyUpdate: '', agenda: '', currentTasks: '', custom: '' },
     client: { project: '', skills: '', rates: STARTER_TEXT.client!.rates, custom: STARTER_TEXT.client!.custom }
-  }
+  },
+  stories: [],
+  prepared: { interview: [], standup: [], client: [] },
+  promptWpm: 130,
+  preAnswer: true,
+  saveHistory: true,
+  historyDays: 0
 }
 
 /** A list of non-empty, unique strings. */
@@ -167,6 +180,35 @@ function people(saved: unknown): Record<string, Partial<PersonDetails>> {
 function texts(v: unknown): Record<string, string> {
   if (!v || typeof v !== 'object') return {}
   return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string' && x.trim())) as Record<string, string>
+}
+
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
+const id = (v: unknown): string => (typeof v === 'string' && v ? v : Math.random().toString(36).slice(2, 10))
+
+/** Saved stories: text fields only, empty ones dropped, at most MAX_STORIES. */
+function stories(v: unknown): Story[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => ({
+      id: id(x.id),
+      title: text(x.title, 120),
+      situation: text(x.situation, 1200),
+      task: text(x.task, 1200),
+      action: text(x.action, 1500),
+      result: text(x.result, 1200)
+    }))
+    .filter((s) => [s.title, s.situation, s.task, s.action, s.result].some((f) => f.trim()))
+    .slice(0, MAX_STORIES)
+}
+
+function preparedList(v: unknown): PreparedAnswer[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => ({ id: id(x.id), question: text(x.question, 400), answer: text(x.answer, 2000) }))
+    .filter((p) => p.question.trim() || p.answer.trim())
+    .slice(0, MAX_PREPARED)
 }
 
 /** A saved order, cleaned: unknown or repeated entries dropped, missing ones added at the end. */
@@ -202,6 +244,16 @@ export function mergeSettings(saved: unknown): Settings {
     // Only the top bar is left; older "under the camera" / "right side" choices become it.
     overlayPosition: 'top-bar',
     overlayOpacity: Math.min(1, Math.max(MIN_OPACITY, Number(s.overlayOpacity) || d.overlayOpacity)),
+    stories: stories(s.stories),
+    prepared: {
+      interview: preparedList(s.prepared?.interview),
+      standup: preparedList(s.prepared?.standup),
+      client: preparedList(s.prepared?.client)
+    },
+    promptWpm: Math.min(WPM_RANGE.max, Math.max(WPM_RANGE.min, Math.round(Number(s.promptWpm) || d.promptWpm))),
+    preAnswer: typeof s.preAnswer === 'boolean' ? s.preAnswer : d.preAnswer,
+    saveHistory: typeof s.saveHistory === 'boolean' ? s.saveHistory : d.saveHistory,
+    historyDays: HISTORY_DAYS.includes(Number(s.historyDays)) ? Number(s.historyDays) : d.historyDays,
     listenOrder: order(s.listenOrder, LISTENERS),
     answerOrder: order(s.answerOrder, ANSWER_ENGINES),
     contexts: {

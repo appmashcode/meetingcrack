@@ -7,6 +7,10 @@ import { Group, Section } from './settingsUi'
 import { PersonForm, filledCount } from './PersonForm'
 import { MODE_INFO, ROLE_GROUPS } from '../lib/options'
 import { defaultSkills } from '../lib/roleSkills'
+import { profileScore, type ProfileTarget } from '../lib/profileScore'
+import { ProfileMeter } from './ProfileMeter'
+import { PrepSection } from './PrepSection'
+import { StoriesSection } from './StoriesSection'
 
 /** Meeting types that have a Skills & Portfolio field. */
 const SKILL_MODES = ['client', 'interview'] as const
@@ -65,7 +69,8 @@ function PickOrAdd({
   onAdd,
   onRemove,
   onEdit,
-  onAddClick
+  onAddClick,
+  id
 }: {
   value: string
   groups: PickGroup[]
@@ -79,6 +84,8 @@ function PickOrAdd({
   onEdit?: (v: string) => void
   /** Opens a bigger form instead of the one-line box. */
   onAddClick?: () => void
+  /** Id of the button, so the profile meter can open this list. */
+  id?: string
 }) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -173,6 +180,7 @@ function PickOrAdd({
     <div className="pick" ref={ref}>
       <button
         ref={buttonRef}
+        id={id}
         type="button"
         className={`pick-button${open ? ' open' : ''}${value ? '' : ' empty'}`}
         aria-haspopup="listbox"
@@ -261,6 +269,8 @@ export function ModePage({
   const [generating, setGenerating] = useState<string | null>(null)
   // The "Your details" form: '' adds a new person, a name edits that person.
   const [person, setPerson] = useState<string | null>(null)
+  const [focusKey, setFocusKey] = useState<keyof PersonDetails | undefined>(undefined)
+  const [newStory, setNewStory] = useState(false)
   const onlyLocal =
     settings.backups.local && !settings.backups.groq && !settings.backups.cloudflare && !settings.backups.gemini
   const { name, role } = settings.profile
@@ -386,6 +396,34 @@ export function ModePage({
   }
 
   const filled = FIELDS[mode].filter((f) => (ctx[f.key] ?? '').trim()).length
+  const score = profileScore(settings)
+
+  /** Brings a part of the page into view and lights it up for a moment. */
+  const reveal = (id: string, focus = true): void => {
+    const el = document.getElementById(id)
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.remove('flash')
+    void el.offsetWidth
+    el.classList.add('flash')
+    if (focus) setTimeout(() => (el as HTMLElement).focus({ preventScroll: true }), 300)
+  }
+
+  // A missing item in the profile meter opens the place where it is filled in.
+  const go = (t: ProfileTarget): void => {
+    if (t.kind === 'name') setPerson(name || '')
+    else if (t.kind === 'role') {
+      reveal('pick-role', false)
+      setTimeout(() => document.getElementById('pick-role')?.click(), 350)
+    } else if (t.kind === 'person') {
+      setFocusKey(t.key)
+      setPerson(name)
+    } else if (t.kind === 'field') reveal(`ctx-${t.key}`)
+    else if (t.kind === 'stories') {
+      reveal('stories', false)
+      setNewStory(true)
+    } else reveal('prepared', false)
+  }
 
   return (
     <div className="page settings-page">
@@ -393,6 +431,8 @@ export function ModePage({
         <h2>Meeting</h2>
         <p className="muted">Pick the kind of meeting and add your details. The more the AI knows, the better it answers.</p>
       </header>
+
+      <ProfileMeter score={score} onGo={go} />
 
       <Section title="Meeting type">
         <div className="mode-cards" role="radiogroup" aria-label="Meeting type">
@@ -456,6 +496,7 @@ export function ModePage({
                 onPick={(next) => setRole(next)}
                 onAdd={(next) => setRole(next)}
                 onRemove={removeRole}
+                id="pick-role"
               />
             </div>
           </div>
@@ -465,8 +506,20 @@ export function ModePage({
             initialName={person}
             initial={person ? settings.saved.details[person] ?? {} : {}}
             takenNames={names.filter((n) => n !== person)}
-            onSave={savePerson}
-            onClose={() => setPerson(null)}
+            onSave={(n, info) => {
+              savePerson(n, info)
+              setFocusKey(undefined)
+            }}
+            onClose={() => {
+              setPerson(null)
+              setFocusKey(undefined)
+            }}
+            focusKey={focusKey}
+            aiSources={[
+              settings.profile.role,
+              settings.mode === 'standup' ? '' : settings.contexts[settings.mode].skills,
+              ...settings.stories.flatMap((st) => [st.title, st.situation, st.task, st.action, st.result])
+            ].join('\n')}
           />
         )}
       </Section>
@@ -526,6 +579,7 @@ export function ModePage({
                   )}
                 </div>
                 <textarea
+                  id={`ctx-${key}`}
                   rows={f.rows}
                   value={value}
                   placeholder={f.placeholder}
@@ -556,6 +610,13 @@ export function ModePage({
           })}
         </div>
       </Section>
+
+      {(SKILL_MODES as readonly string[]).includes(mode) && (
+        <>
+          <StoriesSection settings={settings} update={update} openNew={newStory} onOpened={() => setNewStory(false)} />
+          <PrepSection settings={settings} update={update} onlyLocal={onlyLocal} />
+        </>
+      )}
     </div>
   )
 }

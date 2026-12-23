@@ -69,6 +69,23 @@ export interface SavedPeople {
   skills: Record<string, string>
 }
 
+/** A real example from the user's work, kept ready for "tell me about a time..." questions. */
+export interface Story {
+  id: string
+  title: string
+  situation: string
+  task: string
+  action: string
+  result: string
+}
+
+/** A likely question with an answer written before the meeting. */
+export interface PreparedAnswer {
+  id: string
+  question: string
+  answer: string
+}
+
 export interface Settings {
   /** Language the user understands best; translations and explanations use it. */
   nativeLanguage: string
@@ -114,6 +131,18 @@ export interface Settings {
   profile: Profile
   saved: SavedPeople
   contexts: MeetingContexts
+  /** Up to 6 real examples (situation, task, action, result) the answers may tell. */
+  stories: Story[]
+  /** Answers written before the meeting, per meeting type; a matching question shows one at once. */
+  prepared: Record<MeetingMode, PreparedAnswer[]>
+  /** Speed of the reading guide over an answer, in words a minute. */
+  promptWpm: number
+  /** Listen while the other person is still talking and start the answer before they finish. */
+  preAnswer: boolean
+  /** Keep every meeting on this computer so it can be opened and searched later. */
+  saveHistory: boolean
+  /** Delete saved meetings after this many days; 0 keeps them. */
+  historyDays: number
 }
 
 /** One limit Groq reported for a model, e.g. requests per day or tokens per minute. */
@@ -240,6 +269,8 @@ export interface TranscribeRequest {
   speaker: Speaker
   /** What was said just before, so Whisper keeps names and terms consistent. */
   prompt?: string
+  /** A look at speech that is still going on: only done on this computer, and skipped when Whisper is busy. */
+  partial?: boolean
 }
 
 export interface TranscribeResult {
@@ -362,4 +393,80 @@ export interface SystemInfo {
   modelsDir: string
   /** Space the download needs on this computer (GPU or CPU build). */
   needGB: number
+}
+
+/** Rough notes about something the user did, to be written as a story. */
+export interface StoryRequest {
+  /** The user's own words about what happened (any language); may be empty. */
+  notes: string
+  /** What the form holds now: parts already written are kept and the rest fit them. */
+  draft: Omit<Story, 'id'>
+  /** Write only this part; without it, every empty part is written. */
+  part?: keyof Omit<Story, 'id'>
+}
+
+export type StoryDraft = Omit<Story, 'id'>
+
+/** One "Ready answers" box of "Your details", written from the rest of the form. */
+export interface ReadyAnswerRequest {
+  key: 'about' | 'strengths' | 'whyChange'
+  name: string
+  /** What the form holds now (not saved yet). */
+  details: Partial<PersonDetails>
+}
+
+/** Likely questions for the coming meeting, answered from the user's details. */
+export interface PrepareRequest {
+  count: number
+  /** Questions already prepared, so new ones are different. */
+  skip: string[]
+  /** When given, only these questions are answered (no new ones are thought up). */
+  questions: string[]
+}
+
+export interface MeetingLineRecord {
+  speaker: Speaker
+  text: string
+  translation?: string
+  ts: number
+}
+
+export interface MeetingQaRecord {
+  question: string
+  answer: string
+  source?: 'pasted' | 'screenshot'
+  ts?: number
+}
+
+/** One finished meeting, saved on this computer. */
+export interface MeetingRecord {
+  id: string
+  startedAt: number
+  endedAt: number
+  mode: MeetingMode
+  title: string
+  lines: MeetingLineRecord[]
+  qa: MeetingQaRecord[]
+  summary?: SummaryResult
+  /** The PDF notes, when they were saved. */
+  notesPath?: string
+}
+
+/** A saved meeting in the list, without everything that was said. */
+export interface MeetingMeta {
+  id: string
+  startedAt: number
+  endedAt: number
+  mode: MeetingMode
+  title: string
+  preview: string
+  lineCount: number
+  qaCount: number
+  hasSummary: boolean
+}
+
+/** Where a search word was found in one meeting. */
+export interface MeetingHit {
+  meta: MeetingMeta
+  hits: { kind: 'line' | 'question' | 'answer' | 'summary'; speaker?: Speaker; text: string; ts?: number; index: number }[]
 }

@@ -77,7 +77,10 @@ export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
 }
 
 export interface CaptureCallbacks {
-  onUtterance: (wav: ArrayBuffer) => void
+  /** `asPartial`: the same words as the last onPartial (nothing was said after it). */
+  onUtterance: (wav: ArrayBuffer, asPartial: boolean) => void
+  /** Speech so far, at a short pause before the utterance ends (only when given). */
+  onPartial?: (wav: ArrayBuffer) => void
   onLevel: (level: number, speaking: boolean) => void
 }
 
@@ -94,7 +97,8 @@ export class AudioCapture {
   ) {
     this.segmenter = new Segmenter({
       sampleRate: SAMPLE_RATE,
-      onSegment: (samples) => cb.onUtterance(encodeWav(samples, SAMPLE_RATE)),
+      onSegment: (samples, asPartial) => cb.onUtterance(encodeWav(samples, SAMPLE_RATE), asPartial),
+      onPartial: cb.onPartial ? (samples) => cb.onPartial!(encodeWav(samples, SAMPLE_RATE)) : undefined,
       onLevel: cb.onLevel
     })
   }

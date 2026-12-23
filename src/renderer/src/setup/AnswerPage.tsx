@@ -1,5 +1,5 @@
 import type { Settings } from '@shared/types'
-import { MEETING_LANGUAGES, NATIVE_LANGUAGES } from '@shared/defaults'
+import { MEETING_LANGUAGES, NATIVE_LANGUAGES, WPM_RANGE } from '@shared/defaults'
 import { Chips, Segmented } from '../components/ui'
 import { LENGTH_HINTS, LENGTH_OPTIONS, STYLE_OPTIONS } from '../lib/options'
 import { Group, Section, SettingRow, Switch } from './settingsUi'
@@ -101,6 +101,34 @@ export function AnswerPage({
                 desc="Uses the fastest model: answers arrive sooner but are a little less polished. Keep it off for tough interviews."
               >
                 <Switch on={settings.turboAnswers} onChange={(v) => update({ turboAnswers: v })} label="Turbo answers" />
+              </SettingRow>
+              <SettingRow
+                icon="bolt"
+                title="Start answers early"
+                desc="When the other person pauses at the end of a question, the answer starts before they finish: about half a second sooner. Needs Local Whisper; uses the AI a little more."
+              >
+                <Switch on={settings.preAnswer} onChange={(v) => update({ preAnswer: v })} label="Start answers early" />
+              </SettingRow>
+            </Group>
+          </Section>
+
+          <Section title="Reading guide">
+            <Group>
+              <SettingRow
+                icon="prompter"
+                title="Reading speed"
+                desc={`The guide button on an answer lights up its words at this speed (${settings.promptWpm} words a minute; most people speak 120 to 150). With the microphone on, it moves only while you speak.`}
+              >
+                <input
+                  type="range"
+                  className="s-range"
+                  min={WPM_RANGE.min}
+                  max={WPM_RANGE.max}
+                  step={WPM_RANGE.step}
+                  value={settings.promptWpm}
+                  onChange={(e) => update({ promptWpm: Number(e.target.value) })}
+                  aria-label="Reading speed"
+                />
               </SettingRow>
             </Group>
           </Section>

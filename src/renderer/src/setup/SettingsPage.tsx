@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PublicAccount, PublicState, Settings } from '@shared/types'
-import { CHAT_MODELS, MIN_OPACITY, STT_MODELS } from '@shared/defaults'
+import { CHAT_MODELS, HISTORY_DAYS, MIN_OPACITY, STT_MODELS } from '@shared/defaults'
 import { listMicrophones } from '../audio/capture'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
@@ -249,6 +249,27 @@ export function SettingsPage({
                 </button>
                 <Switch on={s.saveNotes} onChange={(v) => update({ saveNotes: v })} label="Save meeting notes" />
               </SettingRow>
+              <SettingRow
+                icon="clock"
+                title="Keep meetings in History"
+                desc="Every meeting is kept on this computer (never uploaded), so you can open it and search all of them later."
+              >
+                <Switch on={s.saveHistory} onChange={(v) => update({ saveHistory: v })} label="Keep meetings in History" />
+              </SettingRow>
+              <SettingRow icon="trash" title="Delete old meetings" desc="Meetings older than this are deleted when the app starts.">
+                <select
+                  className="s-select"
+                  value={s.historyDays}
+                  onChange={(e) => update({ historyDays: Number(e.target.value) })}
+                >
+                  {HISTORY_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {d ? `After ${d} days` : 'Never'}
+                    </option>
+                  ))}
+                </select>
+                <ClearHistory />
+              </SettingRow>
             </Group>
           </Section>
 
@@ -305,5 +326,32 @@ export function SettingsPage({
         </div>
       </div>
     </div>
+  )
+}
+
+/** Deletes every saved meeting, after a second click to be sure. */
+function ClearHistory() {
+  const [sure, setSure] = useState(false)
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      type="button"
+      className={`btn btn-sm ${sure ? 'btn-danger' : 'btn-ghost'}`}
+      disabled={done}
+      onClick={() => {
+        if (!sure) {
+          setSure(true)
+          setTimeout(() => setSure(false), 4000)
+          return
+        }
+        void window.api.clearMeetings().then(() => {
+          setSure(false)
+          setDone(true)
+          setTimeout(() => setDone(false), 2500)
+        })
+      }}
+    >
+      {done ? 'Deleted' : sure ? 'Delete all for good?' : 'Delete all'}
+    </button>
   )
 }

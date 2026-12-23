@@ -10,8 +10,13 @@ import type {
   ExplainResult,
   ExtrasRequest,
   ExtrasResult,
+  PreparedAnswer,
+  PrepareRequest,
   PronunciationTip,
+  ReadyAnswerRequest,
   SkillsRequest,
+  StoryDraft,
+  StoryRequest,
   SummaryRequest,
   SummaryResult,
   TranscribeRequest,
@@ -38,6 +43,11 @@ import {
   explainPrompt,
   skillsPrompt,
   extrasPrompt,
+  customInstructions,
+  preparePrompt,
+  spokenWords,
+  readyAnswerPrompt,
+  storyPrompt,
   summaryPrompt
 } from './prompts'
 import { clearRest, isResting, markAnswered, markListening, rest } from './aiStatus'
@@ -258,6 +268,14 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
     // Whisper copies the style and spelling of the prompt: recent words keep names and terms right.
     const words = glossary(s)
     const prompt = [words, req.prompt?.slice(-160)].filter(Boolean).join(' ') || undefined
+    if (req.partial) {
+      // Only on this computer: a look at unfinished speech must not spend the Groq limit.
+      if (!s.localStt || !localSttReady()) return { text: '', language: '', engine: 'local' as const }
+      const part = await transcribeLocal(req.audio, code, prompt, true, true)
+      const t = part.text.toLowerCase().replace(/[!?.,\s]+$/g, '').trim()
+      const noise = !part.text || HALLUCINATIONS.has(t) || echoesPrompt(part.text, req.prompt, words)
+      return { text: noise ? '' : part.text, language: forced && req.speaker === 'them' ? forced.name : languageName(part.language), engine: 'local' as const }
+    }
     let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null
     let engine: ListenerId = 'local'
     let firstError: unknown = null
@@ -493,6 +511,135 @@ export function skills(req: SkillsRequest): Promise<ApiResult<{ text: string }>>
     const text = str(r.text).replace(/\*\*/g, '')
     if (!text) throw new Error('The AI returned nothing. Please try again.')
     return { text }
+  })
+}
+
+/** Some models put the whole story, labelled, into one part: keep only that part's text. */
+function onlyPart(text: string, key: keyof StoryDraft): string {
+  const labels = /(?<!\[)\b(title|situation|task|action|result)\s*:/gi // not "[result: …]" placeholders
+  const found = [...text.matchAll(labels)]
+  if (found.length < 2) return text.replace(new RegExp(`^\\s*${key}\\s*:\\s*`, 'i'), '')
+  const at = found.findIndex((m) => m[1].toLowerCase() === key)
+  if (at < 0) return text
+  const start = found[at].index! + found[at][0].length
+  const end = at + 1 < found.length ? found[at + 1].index! : text.length
+  return text.slice(start, end).trim().replace(/[.\s]+$/, '') + '.'
+}
+
+/** Each part stays as short as the form asks: a longer one has wandered into the other parts. */
+const PART_SENTENCES: Record<keyof StoryDraft, number> = { title: 1, situation: 2, task: 2, action: 3, result: 2 }
+function capSentences(text: string, key: keyof StoryDraft): string {
+  const parts = text.split(/(?<=[.!?\]])\s+/)
+  return parts.length > PART_SENTENCES[key] ? parts.slice(0, PART_SENTENCES[key]).join(' ') : text
+}
+
+/** Sentences that repeat another part of the story (some models retell it all in one part) go. */
+function withoutCopies(text: string, draft: StoryDraft, key: keyof StoryDraft): string {
+  const wordsOf = (t: string): string[] => t.toLowerCase().match(/[a-z0-9]+/g) ?? []
+  const others = (Object.keys(draft) as (keyof StoryDraft)[])
+    .filter((k) => k !== key && draft[k])
+    .flatMap((k) => draft[k].split(/(?<=[.!?])\s+/))
+    .map((t) => new Set(wordsOf(t)))
+    .filter((s) => s.size)
+  if (!others.length) return text
+  const kept = text.split(/(?<=[.!?\]])\s+/).filter((sentence) => {
+    const w = wordsOf(sentence)
+    if (!w.length) return false
+    return !others.some((o) => w.filter((x) => o.has(x)).length / w.length >= 0.8 && (o.size <= 8 || w.length >= 4))
+  })
+  return kept.join(' ').trim()
+}
+
+/** One "Ready answers" box of "Your details". */
+export function writeReadyAnswer(req: ReadyAnswerRequest): Promise<ApiResult<string>> {
+  return wrap(async () => {
+    if (!['about', 'strengths', 'whyChange'].includes(req?.key)) throw new Error('Unknown box.')
+    const s = getSettings()
+    const details = Object.fromEntries(Object.entries(req.details ?? {}).map(([k, v]) => [k, str(v)]))
+    const [system, user] = readyAnswerPrompt(s, { key: req.key, name: str(req.name), details })
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.3, maxTokens: 600 }
+    )
+    const text = str(r.text)
+    if (!text) throw new Error('The AI returned nothing. Please try again.')
+    return text
+  })
+}
+
+/** A STAR story written from the user's rough notes. */
+export function writeStory(req: StoryRequest): Promise<ApiResult<StoryDraft>> {
+  return wrap(async () => {
+    const notes = str(req.notes)
+    const keys = ['title', 'situation', 'task', 'action', 'result'] as const
+    const given = Object.fromEntries(keys.map((k) => [k, str(req.draft?.[k])])) as StoryDraft
+    const s = getSettings()
+    const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+    const known = notes || keys.some((k) => given[k]) || s.profile.role.trim() || c?.skills.trim()
+    if (!known) throw new Error('Add your role and skills first, or write a few lines about what happened.')
+    const part = req.part && keys.includes(req.part) ? req.part : undefined
+    // One part, or every empty part (all of them, rewritten, when nothing is empty).
+    const empty = keys.filter((k) => !given[k])
+    const write = part ? [part] : empty.length ? empty : [...keys]
+    const [system, user] = storyPrompt(s, notes, given, write)
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: notes ? 0.3 : 0.2, maxTokens: part ? 260 : 700 }
+    )
+    const draft = { ...given }
+    for (const k of write) {
+      draft[k] = k === 'title' ? str(r[k]).slice(0, 120) : capSentences(withoutCopies(onlyPart(str(r[k]), k), given, k), k)
+    }
+    if (!write.some((k) => draft[k])) throw new Error('The AI returned nothing. Please try again.')
+    // A part the AI left out keeps what the user had.
+    for (const k of write) if (!draft[k]) draft[k] = given[k]
+    return draft
+  })
+}
+
+/** Likely questions with answers, a few at a time (each call stays well inside the time limit). */
+export function prepare(req: PrepareRequest): Promise<ApiResult<Omit<PreparedAnswer, 'id'>[]>> {
+  return wrap(async () => {
+    const s = getSettings()
+    const questions = (Array.isArray(req.questions) ? req.questions : []).map(str).filter(Boolean).slice(0, 5)
+    const count = Math.min(5, Math.max(1, Number(req.count) || 5))
+    const skip = (Array.isArray(req.skip) ? req.skip : []).map(str).filter(Boolean)
+    const [system, user] = preparePrompt(s, count, skip, questions)
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.25, maxTokens: 320 * (questions.length || count) }
+    )
+    const items = (Array.isArray(r.items) ? r.items : [])
+      .map((x) => ({ question: str(x?.question), answer: str(x?.answer).replace(/^["“]|["”]$/g, '') }))
+      .filter((x) => x.question && x.answer)
+    // Answers to given questions keep the user's own wording of the question.
+    const out = questions.length ? questions.map((q, i) => ({ question: q, answer: items[i]?.answer ?? '' })).filter((x) => x.answer) : items
+    if (!out.length) throw new Error('The AI returned nothing. Please try again.')
+    // Written five at a time, a long introduction the user asked for comes out cut short: write
+    // that one again on its own, where the model keeps to the length.
+    const want = spokenWords(customInstructions(s))
+    const intro = /\b(yourself|introduce|introduction|about you)\b/i
+    const short = want && out.findIndex((x) => intro.test(x.question) && x.answer.split(/\s+/).length < want.min * 0.85)
+    if (want && typeof short === 'number' && short >= 0 && questions.length !== 1) {
+      const again = await prepare({ count: 1, skip: [], questions: [out[short].question] })
+      if (again.ok && again.data[0]) out[short] = { ...out[short], answer: again.data[0].answer }
+    }
+    return out.slice(0, questions.length || count)
   })
 }
 

@@ -5,16 +5,19 @@ import { Spinner } from '../components/ui'
 import { MODE_INFO, STYLE_OPTIONS } from '../lib/options'
 import { AnswerPage } from './AnswerPage'
 import { HelpPage } from './HelpPage'
+import { HistoryPage } from './HistoryPage'
+import { profileScore } from '../lib/profileScore'
 import { ModePage } from './ModePage'
 import { SettingsPage } from './SettingsPage'
 
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
 
-export type SetupTab = 'mode' | 'answer' | 'settings' | 'help'
+export type SetupTab = 'mode' | 'answer' | 'history' | 'settings' | 'help'
 
 const TABS: { id: SetupTab; label: string; icon: string }[] = [
   { id: 'mode', label: 'Meeting', icon: 'briefcase' },
   { id: 'answer', label: 'Answers', icon: 'sparkle' },
+  { id: 'history', label: 'History', icon: 'clock' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'help', label: 'Help', icon: 'help' }
 ]
@@ -54,6 +57,7 @@ export function SetupView({
           ? state.localLlm.state !== 'missing' && state.localLlm.state !== 'error'
           : !!state.providers.find((p) => p.id === id)?.configured)
   )
+  const profile = profileScore(s)
   const problem = !canListen
     ? 'Listening is off · open Settings'
     : !canAnswer
@@ -99,6 +103,20 @@ export function SetupView({
             </button>
             <button
               type="button"
+              className={`start-profile ${profile.percent >= 80 ? 'good' : profile.percent >= 50 ? 'mid' : 'low'}`}
+              onClick={() => onTab('mode')}
+              title={profile.missing.length ? `Still to add: ${profile.missing.map((m) => m.label).join(', ')}` : 'Your profile is complete'}
+            >
+              <span className="start-profile-top">
+                <span>Profile</span>
+                <b>{profile.percent}%</b>
+              </span>
+              <span className="pm-bar">
+                <span style={{ width: `${profile.percent}%` }} />
+              </span>
+            </button>
+            <button
+              type="button"
               className={`start-ready ${problem ? 'bad' : 'ok'}`}
               onClick={() => onTab('settings')}
               title="Who listens and who answers"
@@ -122,6 +140,7 @@ export function SetupView({
         <main className="content">
           {tab === 'mode' && <ModePage settings={s} update={update} />}
           {tab === 'answer' && <AnswerPage settings={s} update={update} />}
+          {tab === 'history' && <HistoryPage settings={s} onSettings={() => onTab('settings')} />}
           {tab === 'settings' && <SettingsPage state={state} onState={onState} update={update} />}
           {tab === 'help' && <HelpPage />}
         </main>

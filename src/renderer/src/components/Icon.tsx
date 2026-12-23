@@ -45,7 +45,13 @@ const PATHS: Record<string, string> = {
   gauge: 'M4 18a8 8 0 1 1 16 0 M12 18l4-6 M12 18h.01',
   maximize: 'M5 5h14v14H5z',
   restore: 'M8 8h11v11H8z M5 16V5h11',
-  feather: 'M20 4c-6 0-12 4-13 13l-2 3 M7 17c4 0 8-2 10-7 M14 7h-4'
+  feather: 'M20 4c-6 0-12 4-13 13l-2 3 M7 17c4 0 8-2 10-7 M14 7h-4',
+  alert: 'M12 4l9 16H3z M12 10v4 M12 17h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4.2-4.2',
+  book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11 M9 8h6',
+  bolt: 'M13 3L5 13h6l-1 8 8-10h-6z',
+  prompter: 'M4 5h16v11H4z M8 20h8 M8 9h8 M8 12h5'
 }
 
 export function Icon({ name, size = 18, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {

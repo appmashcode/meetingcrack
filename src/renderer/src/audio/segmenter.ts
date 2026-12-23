@@ -3,8 +3,14 @@
 
 export interface SegmenterOptions {
   sampleRate: number
-  onSegment: (samples: Float32Array) => void
+  /** `asPartial`: nothing was said after the last onPartial, so it holds the same words. */
+  onSegment: (samples: Float32Array, asPartial: boolean) => void
   onLevel?: (level: number, speaking: boolean) => void
+  /**
+   * Called at a short pause inside an utterance (before the pause is long enough to end it) with
+   * everything said so far, so a question can be read and answered a moment earlier.
+   */
+  onPartial?: (samples: Float32Array) => void
 }
 
 const FRAME_MS = 100
@@ -16,11 +22,14 @@ const MAX_SEGMENT_MS = 25_000
 const MIN_VOICED_MS = 400
 const PREROLL_FRAMES = 3
 const MIN_THRESHOLD = 0.006
+const PARTIAL_PAUSE_MS = 200 // a short pause: maybe the end of the question, maybe a breath
+const PARTIAL_MIN_VOICED_MS = 800
 
 export class Segmenter {
   private noiseFloor = 0.004
   private speaking = false
   private aboveCount = 0
+  private partialVoicedMs = -1 // voicedMs when onPartial last fired in this utterance
   private silenceMs = 0
   private voicedMs = 0
   private frames: Float32Array[] = []
@@ -57,6 +66,10 @@ export class Segmenter {
         this.silenceMs += FRAME_MS
       }
       const lengthMs = this.frames.length * FRAME_MS
+      if (this.opts.onPartial && this.silenceMs === PARTIAL_PAUSE_MS && this.voicedMs >= PARTIAL_MIN_VOICED_MS) {
+        this.partialVoicedMs = this.voicedMs
+        this.opts.onPartial(join(this.frames.slice(0, this.frames.length - 1)))
+      }
       const pauseNeeded = lengthMs > SOFT_CUT_AFTER_MS ? SOFT_SILENCE_MS : END_SILENCE_MS
       if (this.silenceMs >= pauseNeeded) {
         this.finish()
@@ -76,6 +89,8 @@ export class Segmenter {
   private finish(keepSpeaking = false): void {
     const frames = this.frames
     const voicedMs = this.voicedMs
+    const asPartial = this.partialVoicedMs === voicedMs
+    this.partialVoicedMs = -1
     // Drop most of the trailing silence; keep a little so words are not clipped.
     const trailing = Math.max(0, Math.floor(this.silenceMs / FRAME_MS) - 3)
     const kept = trailing ? frames.slice(0, frames.length - trailing) : frames
@@ -87,13 +102,16 @@ export class Segmenter {
     this.speaking = keepSpeaking
 
     if (voicedMs < MIN_VOICED_MS || !kept.length) return
-    const total = kept.reduce((n, f) => n + f.length, 0)
-    const out = new Float32Array(total)
-    let offset = 0
-    for (const f of kept) {
-      out.set(f, offset)
-      offset += f.length
-    }
-    this.opts.onSegment(out)
+    this.opts.onSegment(join(kept), asPartial)
   }
+}
+
+function join(frames: Float32Array[]): Float32Array {
+  const out = new Float32Array(frames.reduce((n, f) => n + f.length, 0))
+  let offset = 0
+  for (const f of frames) {
+    out.set(f, offset)
+    offset += f.length
+  }
+  return out
 }
