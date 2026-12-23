@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { MAX_PREPARED } from '@shared/defaults'
 import { similarity } from '@shared/match'
 import { factSources, findUnbacked } from '@shared/factGuard'
+import { isStale, prepBasis } from '@shared/prepBasis'
 import type { PreparedAnswer, Settings } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { Spinner } from '../components/ui'
@@ -27,7 +28,7 @@ export function PrepSection({
   const mode = settings.mode
   const items = settings.prepared[mode]
   const [open, setOpen] = useState<string | null>(null)
-  const [busy, setBusy] = useState<{ done: number; of: number } | null>(null)
+  const [busy, setBusy] = useState<{ done: number; of: number; again?: boolean } | null>(null)
   const [writingId, setWritingId] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; error?: boolean; undo?: PreparedAnswer[] } | null>(null)
   const ctx = settings.contexts[mode] as unknown as Record<string, string>
@@ -35,6 +36,9 @@ export function PrepSection({
   // Details in a prepared answer that the user never wrote down: shown so they are fixed before the meeting.
   const sources = factSources(settings)
   const unbacked = (p: PreparedAnswer): string[] => [...new Set(findUnbacked(p.answer, sources, p.question).map((f) => f.text))]
+  // Answers written before the details, stories or answer settings last changed.
+  const basis = prepBasis(settings)
+  const stale = items.filter((p) => isStale(p, basis))
 
   // Read the latest list when a step finishes: the user may have edited it meanwhile.
   const settingsRef = useLatest(settings)
@@ -65,7 +69,7 @@ export function PrepSection({
       for (const x of res.data) {
         if (known.some((q) => similarity(q, x.question) >= 0.6)) continue
         known.push(x.question)
-        fresh.push({ id: uid(), ...x })
+        fresh.push({ id: uid(), ...x, basis: prepBasis(settingsRef.current, mode) })
       }
       made += fresh.length
       added.push(...fresh)
@@ -86,7 +90,38 @@ export function PrepSection({
     const res = await window.api.prepare({ count: 1, skip: [], questions: [p.question] })
     setWritingId(null)
     if (!res.ok) return setMsg({ text: res.error, error: true })
-    setItems(latest().map((x) => (x.id === p.id ? { ...x, answer: res.data[0]?.answer ?? x.answer } : x)))
+    const answer = res.data[0]?.answer
+    if (answer) setItems(latest().map((x) => (x.id === p.id ? { ...x, answer, basis: prepBasis(settingsRef.current, mode) } : x)))
+  }
+
+  /** Every out-of-date answer written again from the details as they are now, five at a time. */
+  const writeStale = async (): Promise<void> => {
+    const todo = latest().filter((p) => isStale(p, prepBasis(settingsRef.current, mode)) && p.question.trim())
+    if (!todo.length) return
+    const before = latest()
+    setMsg(null)
+    setBusy({ done: 0, of: todo.length, again: true })
+    let done = 0
+    for (let i = 0; i < todo.length; i += 5) {
+      const batch = todo.slice(i, i + 5)
+      const res = await window.api.prepare({ count: batch.length, skip: [], questions: batch.map((p) => p.question) })
+      if (!res.ok) {
+        setBusy(null)
+        return setMsg({ text: done ? `${done} written again. Then: ${res.error}` : res.error, error: true, undo: done ? before : undefined })
+      }
+      const now = prepBasis(settingsRef.current, mode)
+      const byQuestion = new Map(res.data.map((x) => [x.question, x.answer]))
+      setItems(
+        latest().map((x) => {
+          const answer = batch.some((b) => b.id === x.id) ? byQuestion.get(x.question) : undefined
+          return answer ? { ...x, answer, basis: now } : x
+        })
+      )
+      done += batch.filter((b) => byQuestion.has(b.question)).length
+      setBusy({ done, of: todo.length, again: true })
+    }
+    setBusy(null)
+    setMsg({ text: `${done} answer${done === 1 ? '' : 's'} written again from your details as they are now.`, undo: before })
   }
 
   const add = (): void => {
@@ -95,7 +130,9 @@ export function PrepSection({
     setOpen(p.id)
   }
 
-  const edit = (id: string, patch: Partial<PreparedAnswer>): void => setItems(items.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+  // An answer the user writes or corrects by hand is theirs, true for the details as they are now.
+  const edit = (id: string, patch: Partial<PreparedAnswer>): void =>
+    setItems(items.map((x) => (x.id === id ? { ...x, ...patch, ...('answer' in patch ? { basis } : {}) } : x)))
 
   // Success notes fade; errors stay.
   useEffect(() => {
@@ -114,7 +151,7 @@ export function PrepSection({
         <div className="prep-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={() => void prepare()}>
             {busy ? <Spinner small /> : <Icon name="sparkle" size={14} />}
-            {busy ? `Writing… ${busy.done} of ${busy.of}` : items.length ? 'Add 5 more' : 'Prepare for this meeting'}
+            {busy && !busy.again ? `Writing… ${busy.done} of ${busy.of}` : items.length ? 'Add 5 more' : 'Prepare for this meeting'}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy || items.length >= MAX_PREPARED} onClick={add}>
             <Icon name="plus" size={14} /> Add my own question
@@ -133,6 +170,22 @@ export function PrepSection({
             </button>
           )}
         </div>
+        {stale.length > 0 && (
+          <div className="prep-stale" role="status">
+            <Icon name="alert" size={15} />
+            <span>
+              <b>
+                {stale.length} answer{stale.length === 1 ? '' : 's'} {stale.length === 1 ? 'was' : 'were'} written before your details changed.
+              </b>{' '}
+              Write {stale.length === 1 ? 'it' : 'them'} again so {stale.length === 1 ? 'it matches' : 'they match'} what you have now. Until then the live answers do not use{' '}
+              {stale.length === 1 ? 'it' : 'them'}.
+            </span>
+            <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={() => void writeStale()}>
+              {busy?.again ? <Spinner small /> : <Icon name="sparkle" size={14} />}
+              {busy?.again ? `Writing… ${busy.done} of ${busy.of}` : `Write ${stale.length === 1 ? 'it' : 'them'} again`}
+            </button>
+          </div>
+        )}
         {busy && onlyLocal && <span className="ctx-msg wait">Using the AI on your graphics card: about 20 seconds for every 5…</span>}
         {msg && (
           <span className={`ctx-msg${msg.error ? ' err' : ''}`}>
@@ -181,6 +234,7 @@ export function PrepSection({
                             <Icon name="alert" size={12} />
                           </span>
                         )}
+                        {isStale(p, basis) && <em className="prep-old">Out of date</em>}
                         {p.question || 'New question'}
                       </b>
                       <span>{p.answer || 'No answer yet'}</span>

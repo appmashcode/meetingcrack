@@ -206,7 +206,12 @@ function preparedList(v: unknown): PreparedAnswer[] {
   if (!Array.isArray(v)) return []
   return v
     .filter((x) => x && typeof x === 'object')
-    .map((x) => ({ id: id(x.id), question: text(x.question, 400), answer: text(x.answer, 2000) }))
+    .map((x) => ({
+      id: id(x.id),
+      question: text(x.question, 400),
+      answer: text(x.answer, 2000),
+      ...(typeof x.basis === 'string' && x.basis ? { basis: x.basis.slice(0, 20) } : {})
+    }))
     .filter((p) => p.question.trim() || p.answer.trim())
     .slice(0, MAX_PREPARED)
 }

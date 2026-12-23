@@ -84,6 +84,8 @@ export interface PreparedAnswer {
   id: string
   question: string
   answer: string
+  /** prepBasis() of the details the answer was written from; another value means out of date. */
+  basis?: string
 }
 
 export interface Settings {
