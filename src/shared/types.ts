@@ -407,6 +407,14 @@ export interface StoryRequest {
 
 export type StoryDraft = Omit<Story, 'id'>
 
+/** One "Ready answers" box of "Your details", written from the rest of the form. */
+export interface ReadyAnswerRequest {
+  key: 'about' | 'strengths' | 'whyChange'
+  name: string
+  /** What the form holds now (not saved yet). */
+  details: Partial<PersonDetails>
+}
+
 /** Likely questions for the coming meeting, answered from the user's details. */
 export interface PrepareRequest {
   count: number

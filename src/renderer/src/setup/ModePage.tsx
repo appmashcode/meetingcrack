@@ -515,6 +515,11 @@ export function ModePage({
               setFocusKey(undefined)
             }}
             focusKey={focusKey}
+            aiSources={[
+              settings.profile.role,
+              settings.mode === 'standup' ? '' : settings.contexts[settings.mode].skills,
+              ...settings.stories.flatMap((st) => [st.title, st.situation, st.task, st.action, st.result])
+            ].join('\n')}
           />
         )}
       </Section>

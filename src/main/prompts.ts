@@ -3,6 +3,7 @@ import type {
   AnswerStyle,
   HistoryItem,
   MeetingMode,
+  ReadyAnswerRequest,
   Settings,
   StoryDraft
 } from '@shared/types'
@@ -328,6 +329,53 @@ export function storyPrompt(s: Settings, notes: string, draft: StoryDraft, write
       ? `Already written (${write.length === 1 ? 'for context only: do not copy them into your answer' : 'keep'}):\n${kept.map((k) => `${k}: ${clip(draft[k], 800)}`).join('\n')}`
       : '',
     `User details:\n${details}`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  return [system, user]
+}
+
+const READY_TASKS: Record<ReadyAnswerRequest['key'], string> = {
+  about:
+    'Write the answer to "Tell me about yourself": 3-4 sentences. Who the user is (job title, years of experience), what they build and with which tools, what they are good at, and what kind of work they want next.',
+  strengths:
+    'Write the answer to "What are your strengths?": 2-3 strengths, each with a short proof from the details (a skill, a story, a tool), in 3-4 sentences.',
+  whyChange:
+    'Write the answer to "Why are you looking for a change?": 2-3 sentences. Positive and forward-looking: growth, bigger or new kinds of work, using their skills more. Never negative about the current or last employer, and no personal reasons (money, problems) unless the user wrote them.'
+}
+
+/** A "Ready answers" box of "Your details", from the rest of the form, the skills and the stories. */
+export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[] {
+  const facts = PERSON_FIELDS.filter((f) => f.key !== req.key && req.details[f.key]?.trim()).map(
+    (f) => `- ${f.label}: ${clip(req.details[f.key]!, 600)}`
+  )
+  const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+  const stories = s.stories
+    .map((st) => [st.title, st.situation, st.action, st.result].filter((v) => v.trim()).join(' '))
+    .filter(Boolean)
+  const current = req.details[req.key]?.trim() ?? ''
+  const system = [
+    `You help ${req.name || 'the user'}, a non-native speaker, get ready for interviews and client calls.`,
+    READY_TASKS[req.key],
+    'Rules:',
+    '- What the user will SAY: first person, simple spoken English, plain sentences, no lists or markdown.',
+    '- Use only facts given below. Never invent employers, clients, products, years, numbers, results or tools.',
+    '- No claims the facts do not make: nothing like "never failed", "under heavy load", "praised by the client" or "led the team" unless it is written below. A story keeps its own project; do not mix two stories.',
+    '- Where a real fact would help and is not given, write a short placeholder in square brackets, such as [years of experience] or [a project you are proud of].',
+    "- \"Job / project\" details describe the job the user wants, not work they did, so they are not given here.",
+    current
+      ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every fact and reason in it is true and must stay, in English, said plainly: for example a company closing down is a fine reason to give. Then write it better.'
+      : '',
+    'Return only JSON: {"text": "..."}'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [
+    `Name: ${req.name || '(not given)'}${s.profile.role ? `\nRole: ${s.profile.role}` : ''}`,
+    facts.length ? `Details:\n${facts.join('\n')}` : 'Details: (none)',
+    c?.skills.trim() ? `Skills and portfolio:\n${clip(c.skills, 3000)}` : '',
+    stories.length ? `Stories from their work:\n${stories.map((t) => `- ${clip(t, 400)}`).join('\n')}` : '',
+    current ? `Their version:\n${clip(current, 1500)}` : ''
   ]
     .filter(Boolean)
     .join('\n\n')

@@ -13,6 +13,7 @@ import type {
   PreparedAnswer,
   PrepareRequest,
   PronunciationTip,
+  ReadyAnswerRequest,
   SkillsRequest,
   StoryDraft,
   StoryRequest,
@@ -43,6 +44,7 @@ import {
   skillsPrompt,
   extrasPrompt,
   preparePrompt,
+  readyAnswerPrompt,
   storyPrompt,
   summaryPrompt
 } from './prompts'
@@ -544,6 +546,28 @@ function withoutCopies(text: string, draft: StoryDraft, key: keyof StoryDraft): 
     return !others.some((o) => w.filter((x) => o.has(x)).length / w.length >= 0.8 && (o.size <= 8 || w.length >= 4))
   })
   return kept.join(' ').trim()
+}
+
+/** One "Ready answers" box of "Your details". */
+export function writeReadyAnswer(req: ReadyAnswerRequest): Promise<ApiResult<string>> {
+  return wrap(async () => {
+    if (!['about', 'strengths', 'whyChange'].includes(req?.key)) throw new Error('Unknown box.')
+    const s = getSettings()
+    const details = Object.fromEntries(Object.entries(req.details ?? {}).map(([k, v]) => [k, str(v)]))
+    const [system, user] = readyAnswerPrompt(s, { key: req.key, name: str(req.name), details })
+    const r = await json<Record<string, unknown>>(
+      s.smartModel,
+      'smart',
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user }
+      ],
+      { temperature: 0.3, maxTokens: 400 }
+    )
+    const text = str(r.text)
+    if (!text) throw new Error('The AI returned nothing. Please try again.')
+    return text
+  })
 }
 
 /** A STAR story written from the user's rough notes. */
