@@ -323,14 +323,8 @@ const FIELD_TASKS: Record<'client' | 'standup', Record<FieldRequest['key'], stri
       '- what to avoid: promising what they cannot do, inventing experience, very long answers,',
       '- how to answer about where and how they work (location, remote or on-site) when the details say it.'
     ].join('\n'),
-    rates: [
-      'Write the "Rate & Availability" notes: how the assistant should answer questions about money and time in client calls and job interviews. Written as the user, to the assistant, in short plain paragraphs.',
-      'Cover, using the details below:',
-      '- pricing for clients: a clear approach (for example ask for their budget first, then suggest a fair price that can win the project); a rate or price only if the user wrote one,',
-      '- salary in interviews: how to answer expected salary (a figure only if the user wrote one; otherwise say it is open to discussion and ask for their range),',
-      '- availability: when they can start (notice period), remote or on-site, location and time zone; never say full-time, part-time or a number of hours unless the details say it,',
-      '- deadlines: never promise a delivery date before the scope is clear.'
-    ].join('\n')
+    // Built for each user by ratesTask(), so the model gets plain facts, not "if… unless…" rules to copy.
+    rates: ''
   },
   standup: {
     custom: 'Write the "Custom Instructions" for team standups and meetings: what the user tells the assistant that writes their updates. Short plain paragraphs, as the user to the assistant: how to give an update (done, next, blockers), the tone, how long to speak, and what to avoid (vague answers, blaming others). Use the details below.',
@@ -339,6 +333,30 @@ const FIELD_TASKS: Record<'client' | 'standup', Record<FieldRequest['key'], stri
 }
 
 /** Custom Instructions or Rate & Availability, from everything the user filled in. */
+/**
+ * The "Rate & Availability" task. What is known is given as a fact, what is not as the line to say,
+ * so the model never sees conditional rules (it copied them into the notes word for word).
+ */
+function ratesTask(s: Settings, current: string): string {
+  const d = (s.profile.name && s.saved.details[s.profile.name]) || {}
+  const notice = d.noticePeriod?.trim()
+  const pref = d.workPreference?.trim()
+  const city = d.location?.trim()
+  const money = current ? 'Use a rate or salary figure only if their version below has one.' : 'No rate or salary figure is set.'
+  return [
+    'Write the "Rate & Availability" notes: instructions to the assistant for questions about money and time in client calls and job interviews. Written as the user ("I", "my"), in four short paragraphs: pricing, salary, availability, deadlines. Every sentence says what to do or what to say.',
+    '',
+    'Facts to build them from:',
+    `- Money: ${money} Pricing for clients: ask for their budget first, then suggest a fair price that can win the project. Salary in interviews, when no figure is set: say it is open to discussion and ask for their range.`,
+    notice ? `- Start / notice period: ${notice}.` : '- Start date: not set. The line to say: "I can confirm my start date once we agree on the role."',
+    pref && pref !== 'Any' ? `- Work preference: ${pref}.` : pref === 'Any' ? '- Work preference: remote, hybrid or on-site, any is fine.' : '- Work arrangement: not set. The line to say: "I am happy to discuss how we work together."',
+    city ? `- City: ${city}. Give its time zone and say I can overlap with the client for meetings.` : '- Location: not set. The line to say: "I can adjust my schedule to overlap with your team for meetings."',
+    '- Deadlines: no date before the scope is clear. The line to say: "I will share a timeline after reviewing the requirements."',
+    '',
+    'Write only these facts. Leave out working hours and the words full-time and part-time.'
+  ].join('\n')
+}
+
 export function fieldPrompt(s: Settings, req: FieldRequest): string[] {
   const target = req.mode ?? s.mode
   const mode = target === 'standup' ? 'standup' : 'client'
@@ -349,10 +367,11 @@ export function fieldPrompt(s: Settings, req: FieldRequest): string[] {
   const details = contextBlock({ ...s, mode: target, contexts: { ...s.contexts, [target]: blank } as Settings['contexts'] })
   const system = [
     `You help ${s.profile.name || 'the user'}${s.profile.role ? `, a ${s.profile.role},` : ''} set up an assistant that writes what they say in meetings.`,
-    FIELD_TASKS[mode][req.key],
+    mode === 'client' && req.key === 'rates' ? ratesTask(s, current) : FIELD_TASKS[mode][req.key],
     'Rules:',
     '- Base everything on the details below. Never invent prices, salaries, hours, dates, employers, clients, projects or years.',
     '- Write it complete and ready to use: no square brackets, no blanks, no lists of options.',
+    '- Write the instructions themselves, never these rules: do not mention "the user", "the details", or what is "provided", "given" or "written"; do not say what you will not mention.',
     '- Plain text: no markdown, no bold, no headings with symbols.',
     current
       ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every rule, fact and number in it is true and must stay, in English. Then make it clearer and add what is missing.'
