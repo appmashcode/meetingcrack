@@ -3,6 +3,7 @@ import type {
   AnswerStyle,
   HistoryItem,
   MeetingMode,
+  FieldRequest,
   ReadyAnswerRequest,
   Settings,
   Story,
@@ -22,7 +23,7 @@ const MODE_RULES: Record<MeetingMode, string> = {
   interview:
     'This is a job interview. Show skills and experience from the skills and portfolio that match the job details. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. Do not end by asking the interviewer a question unless they asked whether you have questions.',
   standup:
-    'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks.',
+    'This is a team standup or meeting. Be concrete: what was done, what is next, any blockers. Use the daily update and current tasks first. For questions about how you would build something, your experience or a past problem, use the skills and portfolio and the best matching story from My stories, briefly. Never make up a task, ticket, deadline or blocker that is not in the context; if asked about one that is not there, say in general words that you will check and update the team. Updates about your own work say only what the daily update and current tasks say, in natural words: do not add tools, databases, steps, test results or timings that are not written there. A short, true update is better than a long one, even when a longer answer is asked for.',
   client:
     'This is a call with a client or a job interview: tell from the conversation and the project or job details which one it is. Show skills and experience from the skills and portfolio that match the project or job. For behavioural questions ("tell me about a time...", "a challenge you faced", "a conflict") and questions about similar work, tell the best matching story from My stories in a short situation, action, result flow, conversational; if no story fits, keep the flow and tell it in general words that fit the skills and work of the user (for example "on one of my projects"), without making up a company, client, number or date. With a client, be helpful and reassuring and show you understood the requirement. Never commit to a price, salary, deadline or feature that is not in the context, unless the rates or instructions of the user say how to handle it; otherwise say plainly that you will confirm it after looking at the details (for example "I will share a quote once I review the scope"). Only when a client describes a requirement and it is unclear, end with one short clarifying question; other questions get a plain answer with no question back, unless the interviewer asked whether you have questions.'
 }
@@ -36,7 +37,8 @@ const LENGTH_RULES: Record<AnswerLength, string> = {
 const WORDS_PER_MINUTE = 130
 
 /** The custom instructions of the current meeting type. */
-const customOf = (s: Settings): string => (s.mode === 'standup' ? s.contexts.standup.custom : s.contexts[s.mode].custom) ?? ''
+const customOf = (s: Settings): string =>
+  s.mode === 'standup' ? [s.contexts.standup.custom, s.contexts.client.custom].filter((t) => t?.trim()).join('\n\n') : (s.contexts[s.mode].custom ?? '')
 
 /**
  * A speaking time the user asked for in their own instructions ("45–60 seconds", "about 2
@@ -137,10 +139,15 @@ export function contextBlock(s: Settings): string {
     add('Custom instructions', c.custom)
   } else if (s.mode === 'standup') {
     const c = s.contexts.standup
+    // The standup has its own update, tasks and agenda, and uses the skills and instructions of
+    // Client Call / Interview Mode too, so the user writes those once.
+    const shared = s.contexts.client
     add('Daily update', c.dailyUpdate)
     add('Agenda / topic', c.agenda)
     add('Current tasks', c.currentTasks)
-    add('Custom instructions', c.custom)
+    add('Standup instructions', c.custom)
+    add('Skills and portfolio', shared.skills, MAX_CV)
+    add('Custom instructions', shared.custom)
   } else {
     const c = s.contexts.client
     add('Skills and portfolio', c.skills, MAX_CV)
@@ -148,7 +155,7 @@ export function contextBlock(s: Settings): string {
     add('Rates, salary and availability', c.rates)
     add('Custom instructions', c.custom)
   }
-  if (s.mode !== 'standup') {
+  {
     const stories = s.stories
       .map((st, i) => {
         const bits = [
@@ -305,6 +312,59 @@ Return only JSON:
  * Notes for "Skills & Portfolio" from the role alone. The CV is deliberately not used: the user
  * attaches their own material when they want it in.
  */
+const FIELD_TASKS: Record<'client' | 'standup', Record<FieldRequest['key'], string>> = {
+  client: {
+    custom: [
+      'Write the "Custom Instructions": what the user tells the assistant that writes their answers live in client calls and job interviews. Written as the user, to the assistant, in short plain paragraphs (5-8), for example "When someone asks me to introduce myself, …".',
+      'Cover, using the details below:',
+      '- the introduction: how long it should be when spoken (keep a time the user already gave, otherwise about 45-60 seconds) and which of their experience, skills and strengths to highlight,',
+      '- what to bring forward in general: their strongest skills and the stories that show them (these notes are used for every meeting, so do not describe one particular job),',
+      '- the tone: simple, confident English that sounds natural; not too formal, not too technical,',
+      '- what to avoid: promising what they cannot do, inventing experience, very long answers,',
+      '- how to answer about where and how they work (location, remote or on-site) when the details say it.'
+    ].join('\n'),
+    rates: [
+      'Write the "Rate & Availability" notes: how the assistant should answer questions about money and time in client calls and job interviews. Written as the user, to the assistant, in short plain paragraphs.',
+      'Cover, using the details below:',
+      '- pricing for clients: a clear approach (for example ask for their budget first, then suggest a fair price that can win the project); a rate or price only if the user wrote one,',
+      '- salary in interviews: how to answer expected salary (a figure only if the user wrote one; otherwise say it is open to discussion and ask for their range),',
+      '- availability: when they can start (notice period), remote or on-site, location and time zone; never say full-time, part-time or a number of hours unless the details say it,',
+      '- deadlines: never promise a delivery date before the scope is clear.'
+    ].join('\n')
+  },
+  standup: {
+    custom: 'Write the "Custom Instructions" for team standups and meetings: what the user tells the assistant that writes their updates. Short plain paragraphs, as the user to the assistant: how to give an update (done, next, blockers), the tone, how long to speak, and what to avoid (vague answers, blaming others). Use the details below.',
+    rates: ''
+  }
+}
+
+/** Custom Instructions or Rate & Availability, from everything the user filled in. */
+export function fieldPrompt(s: Settings, req: FieldRequest): string[] {
+  const target = req.mode ?? s.mode
+  const mode = target === 'standup' ? 'standup' : 'client'
+  const current = req.current.trim()
+  // The box being written is left out of the details (it comes as "their version" instead), and so
+  // is the job post: these notes serve every meeting, and models retold the job as past work.
+  const blank = { ...s.contexts[target], [req.key]: '', ...(mode === 'client' ? { project: '' } : {}) }
+  const details = contextBlock({ ...s, mode: target, contexts: { ...s.contexts, [target]: blank } as Settings['contexts'] })
+  const system = [
+    `You help ${s.profile.name || 'the user'}${s.profile.role ? `, a ${s.profile.role},` : ''} set up an assistant that writes what they say in meetings.`,
+    FIELD_TASKS[mode][req.key],
+    'Rules:',
+    '- Base everything on the details below. Never invent prices, salaries, hours, dates, employers, clients, projects or years.',
+    '- Write it complete and ready to use: no square brackets, no blanks, no lists of options.',
+    '- Plain text: no markdown, no bold, no headings with symbols.',
+    current
+      ? '- The user already wrote a version (it may be Roman Urdu, Urdu or broken English). Every rule, fact and number in it is true and must stay, in English. Then make it clearer and add what is missing.'
+      : '',
+    'Return only JSON: {"text": "..."}'
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const user = [`User details:\n${details}`, current ? `Their version:\n${clip(current, 3000)}` : ''].filter(Boolean).join('\n\n')
+  return [system, user]
+}
+
 export function skillsPrompt(role: string, name: string): string[] {
   const system = [
     'You write the "Skills & Portfolio" notes a freelancer keeps ready for client calls.',
@@ -408,7 +468,7 @@ export function readyAnswerPrompt(s: Settings, req: ReadyAnswerRequest): string[
   const facts = PERSON_FIELDS.filter((f) => f.key !== req.key && req.details[f.key]?.trim()).map(
     (f) => `- ${f.label}: ${clip(req.details[f.key]!, 600)}`
   )
-  const c = s.mode === 'standup' ? null : s.contexts[s.mode]
+  const c = s.mode === 'standup' ? s.contexts.client : s.contexts[s.mode]
   const stories = s.stories
     .map((st) => [st.title, st.situation, st.action, st.result].filter((v) => v.trim()).join(' '))
     .filter(Boolean)

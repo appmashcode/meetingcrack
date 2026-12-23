@@ -38,7 +38,7 @@ export const MODE_INFO: Record<MeetingMode, { label: string; icon: string; descr
   standup: {
     label: 'Standup / Meeting',
     icon: 'users',
-    description: 'Daily standup or team meeting: what you did, what is next, blockers.'
+    description: 'Daily standup or team meeting: your update, tasks and blockers, with your skills, instructions and stories from Client Call.'
   }
 }
 

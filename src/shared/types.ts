@@ -430,6 +430,15 @@ export interface StoryRequest {
 
 export type StoryDraft = Omit<Story, 'id'>
 
+/** Custom Instructions or Rate & Availability, written from everything the user has filled in. */
+export interface FieldRequest {
+  key: 'custom' | 'rates'
+  /** The meeting type the box belongs to (the standup page also shows the client Custom Instructions). */
+  mode?: MeetingMode
+  /** What the box holds now (the screen may be a moment ahead of the saved settings). */
+  current: string
+}
+
 /** One "Ready answers" box of "Your details", written from the rest of the form. */
 export interface ReadyAnswerRequest {
   key: 'about' | 'strengths' | 'whyChange'

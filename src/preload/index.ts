@@ -47,6 +47,7 @@ const api: Api = {
   summary: (req) => ipcRenderer.invoke('ai:summary', req),
   writeStory: (req) => ipcRenderer.invoke('ai:story', req),
   writeReadyAnswer: (req) => ipcRenderer.invoke('ai:readyAnswer', req),
+  writeField: (req) => ipcRenderer.invoke('ai:field', req),
   prepare: (req) => ipcRenderer.invoke('ai:prepare', req),
 
   saveMeeting: (rec) => ipcRenderer.invoke('history:save', rec),

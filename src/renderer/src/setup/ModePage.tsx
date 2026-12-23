@@ -26,6 +26,10 @@ interface FieldDef {
   importable?: boolean
   /** Can be written by the AI from the chosen role. */
   generate?: boolean
+  /** The meeting type whose box this is, when another type's page shows it too (shared). */
+  from?: MeetingMode
+  /** Unique on the page, when two boxes share a key (both have "custom"). */
+  id?: string
 }
 
 const FIELDS: Record<MeetingMode, FieldDef[]> = {
@@ -37,15 +41,18 @@ const FIELDS: Record<MeetingMode, FieldDef[]> = {
   ],
   standup: [
     { key: 'dailyUpdate', label: 'Daily Update', placeholder: 'Yesterday: finished the login API.\nToday: integrating the frontend.\nBlockers: none.', rows: 5 },
+    { key: 'currentTasks', label: 'Current Tasks', placeholder: 'Jira tickets, features, deadlines…', rows: 5, importable: true },
     { key: 'agenda', label: 'Agenda / Topic', placeholder: 'What is today\'s meeting about?', rows: 3 },
-    { key: 'currentTasks', label: 'Current Tasks', placeholder: 'Jira tickets, features, deadlines…', rows: 4, importable: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native.', rows: 3 }
+    { key: 'custom', id: 'standup-custom', label: 'Standup Instructions', placeholder: 'Example: The team lead is Ahmed. We use React Native. Keep my update under a minute.', rows: 3, generate: true },
+    // The same boxes as Client Call / Interview Mode: written once, used in every meeting.
+    { key: 'skills', from: 'client', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
+    { key: 'custom', from: 'client', id: 'client-custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Simple, confident English.', rows: 4, generate: true }
   ],
   client: [
     { key: 'skills', label: 'Skills & Portfolio', placeholder: 'Your skills, past projects, portfolio links… or press Generate with AI.', rows: 6, importable: true, generate: true },
-    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Do not lower the price. I want remote work.', rows: 4 },
+    { key: 'custom', label: 'Custom Instructions', placeholder: 'Example: Keep answers short. Do not lower the price. I want remote work.', rows: 4, generate: true },
     { key: 'project', label: 'Project / Job Details', placeholder: 'Paste the client\'s project, or the job post and the company.', rows: 5, importable: true },
-    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or expected salary. Available 30 hours/week. Can start in 2 weeks.', rows: 4 }
+    { key: 'rates', label: 'Rate & Availability', placeholder: 'Example: $25/hour, or expected salary. Available 30 hours/week. Can start in 2 weeks.', rows: 4, generate: true }
   ]
 }
 
@@ -281,13 +288,14 @@ export function ModePage({
   const knownRoles = ROLE_GROUPS.flatMap((g) => g.roles)
   const myRoles = [...new Set([...settings.saved.roles, ...(role && !knownRoles.includes(role) ? [role] : [])])]
   const mode = settings.mode
-  const ctx = settings.contexts[mode] as unknown as Record<string, string>
 
-  const setField = (key: string, value: string): void => {
+  const setField = (key: string, value: string, of: MeetingMode = mode): void => {
     update({
-      contexts: { ...settings.contexts, [mode]: { ...settings.contexts[mode], [key]: value } }
+      contexts: { ...settings.contexts, [of]: { ...settings.contexts[of], [key]: value } }
     })
   }
+  /** A box's text: from its own meeting type (shared boxes belong to Client Call). */
+  const valueOf = (f: FieldDef): string => (settings.contexts[f.from ?? mode] as unknown as Record<string, string>)[f.key] ?? ''
 
   // Choosing another name or role keeps the old one in the list, so it can be picked again.
   const keep = (list: string[], ...items: string[]): string[] => [
@@ -385,31 +393,37 @@ export function ModePage({
       }
     })
 
-  const generate = async (key: string): Promise<void> => {
-    if (!role) return setImportMsg({ field: key, text: 'Choose your role first (About you).', error: true })
-    setGenerating(key)
+  const generate = async (f: FieldDef): Promise<void> => {
+    const key = f.key
+    const fid = f.id ?? key
+    const of = f.from ?? mode
+    if (key === 'skills' && !role) return setImportMsg({ field: fid, text: 'Choose your role first (About you).', error: true })
+    setGenerating(fid)
     setImportMsg(null)
-    const res = await window.api.generateSkills({ role, name })
+    const before = valueOf(f)
+    // Skills come from the role alone; the other boxes from everything filled in, keeping what is written.
+    const res =
+      key === 'skills'
+        ? await window.api.generateSkills({ role, name })
+        : await window.api
+            .writeField({ key: key as 'custom' | 'rates', current: before, mode: of })
+            .then((r) => (r.ok ? { ok: true as const, data: { text: r.data } } : r))
     setGenerating(null)
-    if (!res.ok) return setImportMsg({ field: key, text: res.error, error: true })
-    const before = ctx[key] ?? ''
-    setField(key, res.data.text)
-    setImportMsg({
-      field: key,
-      text: 'Done ✓',
-      undo: before
-    })
+    if (!res.ok) return setImportMsg({ field: fid, text: res.error, error: true })
+    setField(key, res.data.text, of)
+    setImportMsg({ field: fid, text: 'Done ✓', undo: before })
   }
 
-  const importInto = async (key: string): Promise<void> => {
+  const importInto = async (f: FieldDef): Promise<void> => {
+    const fid = f.id ?? f.key
     const res = await window.api.importFile()
-    if (!res.ok) return setImportMsg({ field: key, text: res.error, error: true })
+    if (!res.ok) return setImportMsg({ field: fid, text: res.error, error: true })
     if (!res.data) return
-    setField(key, res.data.text)
-    setImportMsg({ field: key, text: `Added ${res.data.text.length.toLocaleString()} characters from ${res.data.name}.` })
+    setField(f.key, res.data.text, f.from ?? mode)
+    setImportMsg({ field: fid, text: `Added ${res.data.text.length.toLocaleString()} characters from ${res.data.name}.` })
   }
 
-  const filled = FIELDS[mode].filter((f) => (ctx[f.key] ?? '').trim()).length
+  const filled = FIELDS[mode].filter((f) => valueOf(f).trim()).length
   const score = profileScore(settings)
 
   /** Brings a part of the page into view and lights it up for a moment. */
@@ -565,59 +579,74 @@ export function ModePage({
         <div className="ctx-grid">
           {FIELDS[mode].map((f) => {
             const key = f.key
-            const value = ctx[key] ?? ''
+            const fid = f.id ?? key
+            const of = f.from ?? mode
+            const value = valueOf(f)
             return (
-              <div key={key} className={`ctx-field${f.rows >= 5 ? ' big' : ''}`}>
+              <div key={fid} className={`ctx-field${f.rows >= 5 ? ' big' : ''}`}>
                 <div className="ctx-head">
                   <span className={`ctx-dot${value.trim() ? ' done' : ''}`}>
                     {value.trim() ? <Icon name="check" size={11} /> : null}
                   </span>
                   <b>{f.label}</b>
+                  {f.from && (
+                    <span className="ctx-shared" title={`The same box as in ${MODE_INFO[f.from].label}: changing it here changes it there too.`}>
+                      Shared
+                    </span>
+                  )}
                   <span className="spacer" />
                   {value && <span className="ctx-len">{value.length.toLocaleString()} characters</span>}
                   {f.generate && (
                     <button
                       type="button"
                       className="btn btn-primary btn-xs"
-                      disabled={generating === key}
-                      onClick={() => void generate(key)}
-                      title={settings.profile.role ? `Write skills for: ${settings.profile.role}` : 'Choose your role first'}
+                      disabled={generating === fid}
+                      onClick={() => void generate(f)}
+                      title={
+                        key !== 'skills'
+                          ? value.trim()
+                            ? 'Write it better from your details, keeping what you wrote'
+                            : 'Write it from your details'
+                          : settings.profile.role
+                            ? `Write skills for: ${settings.profile.role}`
+                            : 'Choose your role first'
+                      }
                     >
-                      {generating === key ? <Spinner small /> : <Icon name="sparkle" size={14} />}
-                      {generating === key ? 'Writing…' : 'Generate with AI'}
+                      {generating === fid ? <Spinner small /> : <Icon name="sparkle" size={14} />}
+                      {generating === fid ? 'Writing…' : 'Generate with AI'}
                     </button>
                   )}
-                  {STARTER_TEXT[mode]?.[key] !== undefined && (
+                  {STARTER_TEXT[of]?.[key] !== undefined && (
                     <button
                       type="button"
                       className="btn btn-ghost btn-xs"
-                      disabled={value === STARTER_TEXT[mode]?.[key]}
-                      title={value === STARTER_TEXT[mode]?.[key] ? 'This is the ready text' : 'Put back the ready text'}
+                      disabled={value === STARTER_TEXT[of]?.[key]}
+                      title={value === STARTER_TEXT[of]?.[key] ? 'This is the ready text' : 'Put back the ready text'}
                       onClick={() => {
-                        setField(key, STARTER_TEXT[mode]![key])
-                        setImportMsg({ field: key, text: 'Ready text is back.', undo: value })
+                        setField(key, STARTER_TEXT[of]![key], of)
+                        setImportMsg({ field: fid, text: 'Ready text is back.', undo: value })
                       }}
                     >
                       <Icon name="refresh" size={14} /> Reset
                     </button>
                   )}
                   {f.importable && (
-                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => importInto(key)}>
+                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => importInto(f)}>
                       <Icon name="upload" size={14} /> Upload file
                     </button>
                   )}
                 </div>
                 <textarea
-                  id={`ctx-${key}`}
+                  id={`ctx-${fid}`}
                   rows={f.rows}
                   value={value}
                   placeholder={f.placeholder}
-                  onChange={(e) => setField(key, e.target.value)}
+                  onChange={(e) => setField(key, e.target.value, of)}
                 />
-                {generating === key && onlyLocal && (
+                {generating === fid && onlyLocal && (
                   <span className="ctx-msg wait">Using the AI on your graphics card: this takes about 10 seconds…</span>
                 )}
-                {importMsg?.field === key && (
+                {importMsg?.field === fid && (
                   <span className={`ctx-msg${importMsg.error ? ' err' : ''}`}>
                     {importMsg.text}
                     {importMsg.undo !== undefined && (
@@ -625,7 +654,7 @@ export function ModePage({
                         type="button"
                         className="link"
                         onClick={() => {
-                          setField(key, importMsg.undo ?? '')
+                          setField(key, importMsg.undo ?? '', of)
                           setImportMsg(null)
                         }}
                       >
@@ -640,12 +669,8 @@ export function ModePage({
         </div>
       </Section>
 
-      {(SKILL_MODES as readonly string[]).includes(mode) && (
-        <>
-          <StoriesSection settings={settings} update={update} openNew={newStory} onOpened={() => setNewStory(false)} />
-          <PrepSection settings={settings} update={update} onlyLocal={onlyLocal} />
-        </>
-      )}
+      <StoriesSection settings={settings} update={update} openNew={newStory} onOpened={() => setNewStory(false)} />
+      <PrepSection settings={settings} update={update} onlyLocal={onlyLocal} />
     </div>
   )
 }
