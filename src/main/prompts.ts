@@ -11,9 +11,9 @@ import type {
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isStale, prepBasis } from '@shared/prepBasis'
-import { isMultipleChoice, labelOrderItems } from '@shared/choice'
-import { isCodingTask } from '@shared/code'
+import { labelOrderItems } from '@shared/choice'
 import { ASKED_RULE, isNoisy, isTypedAnswer } from '@shared/asked'
+import { taskKind } from '@shared/task'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -202,8 +202,10 @@ export function answerPrompt(
   const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : '']
     .filter(Boolean)
     .join(', ')
-  if (isMultipleChoice(question)) return choicePrompt(s, who, question, language, length)
-  if (isCodingTask(question)) return codePrompt(s, who, question, language, history)
+  const kind = taskKind(question)
+  if (kind === 'choice') return choicePrompt(s, who, question, language, length)
+  if (kind === 'output') return outputPrompt(who, question, language)
+  if (kind === 'code') return codePrompt(s, who, question, language, history)
   const prepared = preparedBlock(s)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
@@ -221,7 +223,7 @@ Rules:
 
 Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.${isNoisy(question) ? `
 - Exception: ${ASKED_RULE} If it is a test task with a set answer format (fill in the blank, true or false, match the pairs, a number), write the answer in that format first, then one short sentence why.` : ''}${isTypedAnswer(question) ? `
-- This answer is typed into an answer box on the page, not said: write it as text to paste there. When the box shows a format (for example "Step 1: …", "Step 2: …"), follow it, one step per line. Cover every requirement listed in the task, in plain technical words, complete but short. Plain text: no markdown, bold or headings.` : ''}${prepared ? `
+- This answer is typed into an answer box on the page, not said: write it as text to paste there. When the box shows a format (for example "Step 1: …", "Step 2: …"), follow it, one step per line. Text already in the box (also after "Already typed in the answer box:") is a placeholder or what someone typed: take only its format from it, never its content. Cover every requirement listed in the task, in plain technical words, complete but short. Plain text: no markdown, bold or headings.` : ''}${prepared ? `
 - "Answers I prepared" are what the user plans to say. When the question is the same as or close to one of them, say the same thing in the same way (shorter or longer to fit the question), and never contradict them.` : ''}
 
 CONTEXT:
@@ -244,6 +246,27 @@ function preparedBlock(s: Settings): string {
     .slice(0, MAX_PREPARED_IN_CONTEXT)
   if (!items.length) return ''
   return `\n\n### Answers I prepared\n${items.map((p) => `Q: ${clip(p.question, 200)}\nA: ${clip(p.answer, 700)}`).join('\n\n')}`
+}
+
+/** A question about given code: the exact output it prints, never new code. */
+function outputPrompt(who: string, question: string, language: string): string[] {
+  const system = `You help ${who} with a code output question in a test: given code, say exactly what it prints or returns. The text is usually read from a screenshot, with small reading errors and text from around the question (browser tabs, buttons).
+
+Find the code:
+- The question's code is the code shown with the question, usually right after "What will be the output". Text after the answer box label ("Your answer", "Apna predicted output likho", "Type here") or after "Already typed in the answer box:" was typed by someone or is a placeholder: it is not the question; never use it, even when it looks like the same code.
+- Reading errors: "⇒" is "=>", "€" or "C" can be "(", "I" can be "l", a lost or changed character in a name. Read every line as the valid code it clearly is. When two versions of a line are read, the one with the question is right.
+
+Work it out:
+- Never rewrite, fix or improve the code. Run it in your head exactly as written, line by line, keeping the value of every variable.
+- Watch for the usual traps: type coercion ("2" + 1, == vs ===, truthy and falsy), typeof null, NaN, floating point, var hoisting and the temporal dead zone, closures in loops (var vs let), this in arrow and normal functions, array methods that change the array (sort, splice, push) vs ones that return a new one (map, filter, slice), sort without a compare function sorting as text, integer division and rounding, and the event loop order (all synchronous code, then promise callbacks, then setTimeout).
+
+Rules:
+- First line, exactly: Output:
+- Then the exact output in one fenced block marked text, each printed line on its own line, in the order it is printed, as the browser console shows it (an array as [6, 12], a string without quotes). If the code throws, the error as printed (e.g. TypeError: x is not a function), after any lines printed before it.
+- Then, on one line, why: the key steps in one or two short sentences of ${language}, plain words, no lists or markdown.
+- Never guess the output of code that was not read: when a line of the question's code is cut off or garbled so its meaning is unclear (for example ".filter(num num"), the block says only: Could not read the code clearly. Then, on one line, which line is unclear and that a new screenshot of the code is needed.
+- Nothing else: no code, no headings.${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, then the Output line.` : ''}`
+  return [system, `Question:\n${question}`]
 }
 
 /** A coding task: working code to type in, with one line on the idea first. */

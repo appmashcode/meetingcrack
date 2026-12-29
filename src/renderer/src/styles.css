@@ -4219,3 +4219,37 @@ button.hist-item:hover,
   font-size: 12.5px;
   color: var(--muted);
 }
+
+/* What to do with the answer: say it, type it, select, output, code */
+.q-kind {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+  background: #eef2f7;
+  color: #3d4a5c;
+}
+.q-kind.spoken {
+  background: #e8f5ec;
+  color: #1d6b3a;
+}
+.q-kind.typed,
+.q-kind.output,
+.q-kind.code {
+  background: #f1ecfb;
+  color: #5b3aa6;
+}
+.q-kind.choice {
+  background: #fdf1e2;
+  color: #8a5300;
+}
+
+/* The question's number on the page */
+.q-number {
+  margin-right: 6px;
+  font-weight: 700;
+}

@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { PronunciationTip, Settings } from '@shared/types'
 import { isMultipleChoice, isOrdering, pickedOptions } from '@shared/choice'
-import { answerToType, guessAsked, isNoisy, isTypedAnswer, splitAsked } from '@shared/asked'
-import { isCodingTask, splitCode } from '@shared/code'
+import { answerToType, guessAsked, isNoisy, isTypedAnswer, questionNumber, splitAsked } from '@shared/asked'
+import { TASK_LABEL, taskKind } from '@shared/task'
+import { splitCode } from '@shared/code'
 import { factSources, findUnbacked, splitByFlags } from '@shared/factGuard'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
@@ -50,13 +51,20 @@ export function SuggestionCard({
   const asked = sug?.asked || live.asked
   const full = !sug ? '' : view === 'prepared' ? sug.prepared!.answer : live.body
   // A test answer: the "Items:" line only helps the AI keep the letters right; it is not shown.
-  const text = !!sug && isMultipleChoice(sug.question) ? full.replace(/^\s*Items\s*:.*(\n|$)/im, '').trim() : full
+  // The "Output:" line above the output block says what the block already shows.
+  const text = !sug
+    ? full
+    : isMultipleChoice(sug.question)
+      ? full.replace(/^\s*Items\s*:.*(\n|$)/im, '').trim()
+      : full.replace(/^\s*Output\s*:\s*(\n|$)/i, '')
   const streaming = !!sug && view === 'fresh' && sug.status === 'loading'
-  const choice = !!sug && isMultipleChoice(sug.question)
-  // Code is typed in, not said: no fact marks, reading guide or meaning.
-  const coding = !!sug && !choice && isCodingTask(sug.question)
-  // An answer box on the page: the answer is pasted there, so it gets a Copy button.
-  const typed = !!sug && !coding && isTypedAnswer(sug.question)
+  const kind = sug ? taskKind(sug.question) : 'spoken'
+  const choice = kind === 'choice'
+  // Code and code output are typed in, not said: no fact marks, reading guide or meaning.
+  const coding = kind === 'code' || kind === 'output'
+  // An answer box on the page: the answer is pasted there, so it gets a Copy button. Code and
+  // output come in a block with its own Copy button.
+  const typed = kind === 'typed' || (choice && !!sug && isTypedAnswer(sug.question))
 
   // Details in the answer that the user never wrote down: checked once the answer is complete.
   const sources = useMemo(() => factSources(settings), [settings])
@@ -133,6 +141,12 @@ export function SuggestionCard({
                 Early
               </span>
             )}
+            {(sug.source || kind !== 'spoken') && (
+              <span className={`q-kind ${kind}`} title="What to do with this answer">
+                {TASK_LABEL[kind]}
+              </span>
+            )}
+            {sug.source && questionNumber(sug.question) && <b className="q-number">{questionNumber(sug.question)}</b>}
             {asked || (isNoisy(sug.question) && guessAsked(sug.question)) || sug.question}
           </p>
           {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
@@ -212,7 +226,7 @@ export function SuggestionCard({
               {isMultipleChoice(sug.question) ? (
                 <>Finding the right option…</>
               ) : coding ? (
-                <>Writing the code…</>
+                <>{kind === 'output' ? 'Working out the output…' : 'Writing the code…'}</>
               ) : (
                 <>
                   Start with: <b>“{sug.filler}”</b>
@@ -254,7 +268,7 @@ export function SuggestionCard({
                 onClose={() => setPrompting(false)}
               />
             ) : (
-              <AnswerText text={text} flags={flags} caret={loading} test={choice || typed} />
+              <AnswerText text={text} flags={flags} caret={loading} test={choice || typed} output={kind === 'output'} />
             )}
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
             {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
@@ -404,7 +418,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   return (
     <div className="code-answer">
       <div className="code-head">
-        <span>{lang || 'code'}</span>
+        <span>{/^(text|output|plaintext|console)$/i.test(lang) ? 'Output' : lang || 'code'}</span>
         <button
           type="button"
           className="btn btn-ghost btn-xs"
@@ -429,20 +443,23 @@ function AnswerText({
   text,
   flags,
   caret,
-  test
+  test,
+  output
 }: {
   text: string
   flags: ReturnType<typeof findUnbacked>
   caret?: boolean
   /** A test answer (an option or an order): read, not said, so smaller, line by line. */
   test?: boolean
+  /** The answer to a code output question: its block is the output, whatever the model named it. */
+  output?: boolean
 }) {
   // An answer with code: words as small notes, code as code.
   if (text.includes('```')) {
     return (
       <div className="answer-code">
         {splitCode(text).map((p, i) =>
-          p.code ? <CodeBlock key={i} lang={p.lang} code={p.text} /> : <p key={i} className="code-note">{p.text}</p>
+          p.code ? <CodeBlock key={i} lang={output ? 'output' : p.lang} code={p.text} /> : <p key={i} className="code-note">{p.text}</p>
         )}
         {caret && <span className="caret" />}
       </div>

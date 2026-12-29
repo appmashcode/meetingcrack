@@ -35,6 +35,13 @@ export function guessAsked(question: string): string {
   return lines.find((l) => fits(l) && ASKING.test(l) && !TYPE_ANSWER.test(l)) ?? ''
 }
 
+/** The question's number on the page ("Question 12", "Q7 of 20"), shown with it on the card; '' when none. */
+export function questionNumber(question: string): string {
+  const m = question.match(/\b(?:question|ques|q)\s*(?:no\.?|number|#)?\s*[.:#-]?\s*(\d{1,3})(?:\s*(?:of|\/)\s*(\d{1,3}))?(?!\d)/i)
+  if (!m) return ''
+  return m[2] ? `Q${m[1]} of ${m[2]}` : `Q${m[1]}`
+}
+
 /** What to paste into the answer box from a test answer: the value of its first "Answer:" line. */
 export function answerToType(answer: string): string {
   const m = answer.match(/^\s*(?:Q?\s*\d+\s*)?Answer\s*:\s*(.+)$/im)

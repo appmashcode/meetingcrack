@@ -16,8 +16,8 @@ import type {
 } from '@shared/types'
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
-import { isCodingTask } from '@shared/code'
-import { isTypedAnswer, splitAsked } from '@shared/asked'
+import { splitAsked } from '@shared/asked'
+import { taskKind } from '@shared/task'
 import { matchPrepared } from '@shared/match'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
@@ -308,7 +308,7 @@ export function useSession(
       const { asked, body: answer } = splitAsked(res.data.answer)
       // Code is typed in and a test answer is picked, not said: neither needs meaning or pronunciation.
       // A typed answer is pasted into the page, so it needs no pronunciation either.
-      const code = isCodingTask(sug.question) || isMultipleChoice(sug.question) || isTypedAnswer(sug.question)
+      const code = taskKind(sug.question) !== 'spoken'
       patchSuggestion(id, {
         status: 'done',
         result: { answer, meaning: '', pronunciation: [] },
@@ -372,7 +372,8 @@ export function useSession(
     ): string => {
       const s = settingsRef.current
       // A question answered before the meeting shows that answer at once; a fresh one is still written.
-      const prepared = isMultipleChoice(question) || isCodingTask(question) ? null : matchPrepared(question, currentPrepared(s))
+      // A prepared answer is something to say: only for a spoken question.
+      const prepared = taskKind(question) !== 'spoken' ? null : matchPrepared(question, currentPrepared(s))
       const sug: Suggestion = {
         id: uid(),
         lineId,
