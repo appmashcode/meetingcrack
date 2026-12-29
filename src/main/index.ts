@@ -231,12 +231,27 @@ function overlayBounds(position: OverlayPosition): Rectangle {
  * Pinned: during a meeting the window cannot be dragged, resized or maximized, so it stays
  * exactly where the user put it. The setup screen always moves freely.
  */
+/**
+ * A pinned meeting window stays on top of everything, a full-screen browser or call too: another
+ * window that makes itself top-most can cover it, so it takes the top back (without the focus)
+ * when it loses the focus and every two seconds.
+ */
+let topTimer: ReturnType<typeof setInterval> | null = null
+function keepOnTop(): void {
+  if (!win || win.isDestroyed() || !isLive || !getSettings().overlayPinned) return
+  if (!win.isVisible() || win.isMinimized()) return
+  win.setAlwaysOnTop(true, 'screen-saver')
+}
+
 function applyPin(): void {
   if (!win) return
   const locked = isLive && getSettings().overlayPinned
   win.setMovable(!locked)
   win.setResizable(!locked)
   win.setMaximizable(!locked)
+  if (topTimer) clearInterval(topTimer)
+  topTimer = locked ? setInterval(keepOnTop, 2000) : null
+  keepOnTop()
 }
 
 function placeOverlay(): void {
@@ -315,6 +330,28 @@ function syncLocalLlm(): void {
   if (isLive && getSettings().backups.local) void startLocalLlm().then(() => (isLive ? ai.primeLocal() : undefined))
   // A job outside the meeting is still using it (or may come again in a moment): it stops after that.
   else if (!borrowers && !lendTimer) stopLocalLlm()
+}
+
+/**
+ * Only the user minimizes the window: with its own minimize button. "Show desktop" (Win+D),
+ * Win+M or another app minimizing it brings it straight back, without taking the focus.
+ * Hiding it (close to tray, Ctrl+Shift+H) is not minimizing and still works.
+ */
+let minimizeAllowed = false
+function minimizeWindow(): void {
+  if (!win) return
+  minimizeAllowed = true
+  win.minimize()
+}
+function keepUnminimized(): void {
+  if (minimizeAllowed) {
+    minimizeAllowed = false
+    return
+  }
+  // Right after Windows finishes minimizing; showInactive restores it without activating it.
+  setTimeout(() => {
+    if (win && !win.isDestroyed() && win.isMinimized()) win.showInactive()
+  }, 0)
 }
 
 function setLive(live: boolean): void {
@@ -397,6 +434,9 @@ function createWindow(show = !startHidden): void {
   }
   win.on('move', rememberSoon)
   win.on('resize', rememberSoon)
+  win.on('minimize', keepUnminimized)
+  win.on('blur', () => setTimeout(keepOnTop, 50))
+  win.on('restore', () => (minimizeAllowed = false))
   win.on('maximize', sendMaximized)
   win.on('unmaximize', sendMaximized)
   // Opening the window loads local Whisper; going back to the tray lets it go after a while.
@@ -732,7 +772,7 @@ function registerIpc(): void {
     if (win.isMaximized()) win.unmaximize()
     placeOverlay()
   })
-  ipcMain.handle('window:minimize', () => win?.minimize())
+  ipcMain.handle('window:minimize', () => minimizeWindow())
   ipcMain.handle('window:toggle-maximize', () => {
     // A pinned meeting window keeps its size and place.
     if (!win || (isLive && getSettings().overlayPinned)) return
