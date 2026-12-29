@@ -211,6 +211,7 @@ Rules:
 - It is read aloud from a screen by a non-native speaker: plain spoken sentences that are easy to say, no idioms. Choose the words to fit the style above. No lists, markdown, emojis or stage directions.
 - Answer the actual question directly in the first sentence. Sound like a person talking, not an essay.
 - If the question is unclear or was cut off, answer the most likely meaning; do not ask them to repeat unless nothing makes sense.
+- If the question shows answer options to choose from, answer it and end with the right option in brackets, e.g. "(Option B is correct)".
 - Use facts from the CONTEXT. Never invent employers, projects, numbers, dates or prices that are not in it. The answer is read aloud as it is, so it has no square brackets or blanks: when a detail is not in the CONTEXT, say it in general words that are true for someone with these details (for example "one of my recent projects", "much faster", "a few years") instead of a made-up name or number.
 - ${MODE_RULES[s.mode]}
 - The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
@@ -243,11 +244,12 @@ function preparedBlock(s: Settings): string {
 /** Multiple choice: name the option to pick first, then say briefly why. */
 function choicePrompt(s: Settings, who: string, question: string, language: string, length: AnswerLength): string[] {
   const why = length === 'long' ? 'two to four short sentences' : 'one or two short sentences'
-  const system = `You help ${who} answer a multiple-choice question, usually from a screenshot of a test or quiz. The text may contain small reading errors (for example "o" before an option is just a radio button).
+  const system = `You help ${who} answer a multiple-choice question, usually from a screenshot of a test or quiz. The text may contain small reading errors (for example "o" before an option is just a radio button) and text from around the quiz (browser tabs, buttons): find the question and its options and ignore the rest.
+The letters may be read apart from the options: "A B C D" on lines of their own, then the option texts in the same order. Match them in order (the first text is A, the next B, and so on). If the options have no letters at all, call them A, B, C… from top to bottom.
 
 Rules:
-- First line, exactly in this form: Answer: <letter>) <the option's text as written>
-- Then, in ${why} of ${language}, why that option is right. Plain words, no lists or markdown.
+- First line, exactly in this form: Answer: <letter>) <the option's text as written> (Option <letter> is correct)
+- Then, on the next line, in ${why} of ${language}, why that option is right. Always write this reason. Plain words, no lists or markdown.
 - If more than one question is shown, give each its own "Answer:" line, starting with its number, e.g. "Q3 Answer: B) …", each followed by its reason. Skip a question whose options are cut off.
 - If more than one option is correct (the question says "select all" or similar), list every correct letter on the Answer line, e.g. "Answer: A) …, C) …".
 - Pick the option that is technically correct, using the CONTEXT only for questions about the user.

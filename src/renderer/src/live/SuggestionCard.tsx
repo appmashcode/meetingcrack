@@ -85,6 +85,17 @@ export function SuggestionCard({
             </button>
             <span className="kbd-hint">Ctrl + Shift + V</span>
           </span>
+          <span className="empty-action">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void session.askScreen()}
+              title="Takes a picture of your screen, without this window, and answers the question on it"
+            >
+              <Icon name="camera" size={14} /> Take screenshot
+            </button>
+            <span className="kbd-hint">This window stays out of it</span>
+          </span>
         </div>
       </section>
     )

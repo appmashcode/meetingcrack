@@ -91,6 +91,8 @@ export interface Api {
   readClipboard(): Promise<{ kind: 'image'; png: string } | { kind: 'text'; text: string } | { kind: 'empty' }>
   /** Reads the text in a screenshot with Windows' own OCR (offline). */
   readImageText(pngBase64: string): Promise<ApiResult<{ text: string }>>
+  /** A screenshot of the screen the window is on, without the window itself. */
+  captureScreen(): Promise<ApiResult<{ png: string }>>
   /** Opens a saved notes file, or the Meetings folder when no path is given. */
   openNotes(path?: string): Promise<void>
   setLive(live: boolean): Promise<void>

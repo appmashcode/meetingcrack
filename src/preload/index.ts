@@ -61,6 +61,7 @@ const api: Api = {
   saveNotes: (req) => ipcRenderer.invoke('notes:save', req),
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   readImageText: (png) => ipcRenderer.invoke('ocr:read', png),
+  captureScreen: () => ipcRenderer.invoke('screen:capture'),
   openNotes: (path) => ipcRenderer.invoke('notes:open', path),
   setLive: (live) => ipcRenderer.invoke('window:live', live),
   minimize: () => ipcRenderer.invoke('window:minimize'),

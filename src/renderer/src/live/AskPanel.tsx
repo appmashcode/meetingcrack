@@ -19,13 +19,25 @@ function fileToBase64(file: File): Promise<string> {
 export const AskBar = memo(function AskBar({
   askText,
   askImage,
-  askClipboard
+  askClipboard,
+  askScreen
 }: {
   askText: (text: string) => string | null
   askImage: (pngBase64: string) => Promise<void>
   askClipboard: () => Promise<void>
+  askScreen: () => Promise<void>
 }) {
   const [text, setText] = useState('')
+  const [shooting, setShooting] = useState(false)
+  const shoot = async (): Promise<void> => {
+    if (shooting) return
+    setShooting(true)
+    try {
+      await askScreen()
+    } finally {
+      setShooting(false)
+    }
+  }
   const [dragging, setDragging] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -101,6 +113,15 @@ export const AskBar = memo(function AskBar({
         title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
       >
         <Icon name="paste" size={16} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => void shoot()}
+        disabled={shooting}
+        title="Take a screenshot of your screen and answer the question on it (this window stays out of it)"
+      >
+        <Icon name="camera" size={16} />
       </button>
     </div>
   )

@@ -35,6 +35,7 @@ const PATHS: Record<string, string> = {
   pin: 'M9 3h6 M10 3v6l-3 4h10l-3-4V3 M12 13v8',
   'fit-top': 'M4 4h16 M7 9h10v5H7z M12 20v-3 M9.5 18.5L12 16l2.5 2.5',
   image: 'M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5 M15 9h.01',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   paste: 'M9 4h6v3H9z M8 5H5v16h14V5h-3 M9 12h6 M9 16h4',
   download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
   drive: 'M3 7h18v10H3z M7 12h.01 M11 12h6',
