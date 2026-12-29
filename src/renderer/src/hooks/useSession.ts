@@ -16,6 +16,7 @@ import type {
 } from '@shared/types'
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
+import { isCodingTask } from '@shared/code'
 import { matchPrepared } from '@shared/match'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
@@ -301,11 +302,14 @@ export function useSession(
         return
       }
       const answer = res.data.answer
+      // Code is typed in, not said: it needs no meaning or pronunciation.
+      const code = isCodingTask(sug.question)
       patchSuggestion(id, {
         status: 'done',
         result: { answer, meaning: '', pronunciation: [] },
-        extrasLoading: true
+        extrasLoading: !code
       })
+      if (code) return
       // Meaning and pronunciation come second, so they never delay the answer itself.
       const extras = await window.api.answerExtras({ answer, language: sug.language })
       if (answerTokens.current.get(id) !== token) return
@@ -362,7 +366,7 @@ export function useSession(
     ): string => {
       const s = settingsRef.current
       // A question answered before the meeting shows that answer at once; a fresh one is still written.
-      const prepared = isMultipleChoice(question) ? null : matchPrepared(question, currentPrepared(s))
+      const prepared = isMultipleChoice(question) || isCodingTask(question) ? null : matchPrepared(question, currentPrepared(s))
       const sug: Suggestion = {
         id: uid(),
         lineId,

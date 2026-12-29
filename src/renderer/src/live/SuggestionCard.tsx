@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { PronunciationTip, Settings } from '@shared/types'
 import { isMultipleChoice, pickedOptions } from '@shared/choice'
+import { isCodingTask, splitCode } from '@shared/code'
 import { factSources, findUnbacked, splitByFlags } from '@shared/factGuard'
 import type { Session } from '../hooks/useSession'
 import { Icon } from '../components/Icon'
@@ -46,15 +47,17 @@ export function SuggestionCard({
   const text = !sug ? '' : view === 'prepared' ? sug.prepared!.answer : (sug.result?.answer ?? '')
   const streaming = !!sug && view === 'fresh' && sug.status === 'loading'
   const choice = !!sug && isMultipleChoice(sug.question)
+  // Code is typed in, not said: no fact marks, reading guide or meaning.
+  const coding = !!sug && !choice && isCodingTask(sug.question)
 
   // Details in the answer that the user never wrote down: checked once the answer is complete.
   const sources = useMemo(() => factSources(settings), [settings])
   const theirLines = session.lines
   const flags = useMemo(() => {
-    if (!sug || !text || streaming || choice) return []
+    if (!sug || !text || streaming || choice || coding) return []
     const heard = theirLines.filter((l) => l.speaker === 'them' && l.text).map((l) => ({ speaker: l.speaker, text: l.text }))
     return findUnbacked(text, sources, sug.question, heard)
-  }, [sug, text, streaming, choice, sources, theirLines])
+  }, [sug, text, streaming, choice, coding, sources, theirLines])
 
   if (!sug) {
     const listening = session.status === 'listening'
@@ -199,6 +202,8 @@ export function SuggestionCard({
             <span>
               {isMultipleChoice(sug.question) ? (
                 <>Finding the right option…</>
+              ) : coding ? (
+                <>Writing the code…</>
               ) : (
                 <>
                   Start with: <b>“{sug.filler}”</b>
@@ -308,7 +313,7 @@ export function SuggestionCard({
           className={`icon-btn ${prompting ? 'on' : ''}`}
           title={prompting ? 'Close the reading guide' : 'Reading guide: lights up the words at speaking speed'}
           onClick={() => setPrompting(!prompting)}
-          disabled={!text || streaming || choice}
+          disabled={!text || streaming || choice || coding}
         >
           <Icon name="prompter" size={16} />
         </button>
@@ -352,8 +357,45 @@ export function SuggestionCard({
   )
 }
 
+/** A code block with its language and a Copy button. */
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="code-answer">
+      <div className="code-head">
+        <span>{lang || 'code'}</span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs"
+          onClick={() => {
+            void window.api.copy(code)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
+    </div>
+  )
+}
+
 /** The answer, with details the user never wrote down marked so they are checked before saying them. */
 function AnswerText({ text, flags, caret }: { text: string; flags: ReturnType<typeof findUnbacked>; caret?: boolean }) {
+  // An answer with code: words as small notes, code as code.
+  if (text.includes('```')) {
+    return (
+      <div className="answer-code">
+        {splitCode(text).map((p, i) =>
+          p.code ? <CodeBlock key={i} lang={p.lang} code={p.text} /> : <p key={i} className="code-note">{p.text}</p>
+        )}
+        {caret && <span className="caret" />}
+      </div>
+    )
+  }
   return (
     <p className="answer-text">
       {splitByFlags(text, flags).map((p, i) =>

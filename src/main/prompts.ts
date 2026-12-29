@@ -12,6 +12,7 @@ import type {
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { isMultipleChoice } from '@shared/choice'
+import { isCodingTask } from '@shared/code'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -201,6 +202,7 @@ export function answerPrompt(
     .filter(Boolean)
     .join(', ')
   if (isMultipleChoice(question)) return choicePrompt(s, who, question, language, length)
+  if (isCodingTask(question)) return codePrompt(s, who, question, language, history)
   const prepared = preparedBlock(s)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
@@ -239,6 +241,23 @@ function preparedBlock(s: Settings): string {
     .slice(0, MAX_PREPARED_IN_CONTEXT)
   if (!items.length) return ''
   return `\n\n### Answers I prepared\n${items.map((p) => `Q: ${clip(p.question, 200)}\nA: ${clip(p.answer, 700)}`).join('\n\n')}`
+}
+
+/** A coding task: working code to type in, with one line on the idea first. */
+function codePrompt(s: Settings, who: string, question: string, language: string, history: HistoryItem[]): string[] {
+  const system = `You help ${who} with a coding task in a live interview or test, usually from a screenshot of a code editor or a pasted task. The text may contain small reading errors and text from around the task (browser tabs, buttons, line numbers): find the task and ignore the rest.
+Text read from a screenshot can be wrong in small ways: a wrong capital letter, a missing or changed character, or missing words (underlined names and whole lines get lost). When an example output differs from what the task clearly asks only by such a slip (for example "Olleh" for reversing "hello"), it is a reading error: solve the task as clearly meant, not the slip. Names have slips too ("q" for "g", "C" for "(", "I" for "l"): write every name as it is clearly meant (reverseStrinq is reverseString). Fill in a lost function name or starter line from the rest of the task.
+
+Rules:
+- First line: one short sentence in ${language} with the idea of the solution, in plain words.
+- Then the complete, working solution in one fenced code block with its language, e.g. \`\`\`javascript. Use the language of the starter code or the task (JavaScript if none is given).
+- Keep the given function name, parameters and starter lines (like a console.log call) as they are, and fill in the code. No placeholder comments like "your code here".
+- A function returns its result (that is what a call like console.log(fn(x)) prints); it does not print inside unless the task says so. Starter lines outside the function stay outside it, as given.
+- Correct first, then short and easy to read. Handle the edge cases the task mentions.
+- If the task asks what code prints or what is wrong with it, give that answer on the first line, then the fixed code only if a fix is asked for.
+- After the code block, for an algorithm task only, one line with the time and space complexity in plain words.
+- Nothing else: no headings, no notes, no other code blocks.${history.length ? '\n\nRecent conversation, for what the task refers to:\n' + formatHistory(history.slice(-4)) : ''}`
+  return [system, `Task:\n${question}`]
 }
 
 /** Multiple choice: name the option to pick first, then say briefly why. */

@@ -1,4 +1,5 @@
 import { MEETING_LANGUAGES } from '@shared/defaults'
+import { isCodingTask } from '@shared/code'
 import type {
   AnalyzeRequest,
   AnalyzeResult,
@@ -368,9 +369,11 @@ export function answer(
       { role: 'user', content: user }
     ]
     let sent = false
+    // Code needs room for the whole solution and a steady hand; it is also never sped up with the fast model.
+    const code = isCodingTask(req.question)
     const text = await withFallback(
-      s.turboAnswers ? s.fastModel : s.smartModel,
-      s.turboAnswers ? 'fast' : 'smart',
+      s.turboAnswers && !code ? s.fastModel : s.smartModel,
+      s.turboAnswers && !code ? 'fast' : 'smart',
       (t) =>
         chatStream(
           t,
@@ -379,7 +382,7 @@ export function answer(
             sent = true
             onDelta(d)
           },
-          { temperature: 0.5, maxTokens: 600, signal }
+          { temperature: code ? 0.2 : 0.5, maxTokens: code ? 1500 : 600, signal }
         ),
       () => sent
     )

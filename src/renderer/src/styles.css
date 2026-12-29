@@ -4126,3 +4126,61 @@ button.hist-item:hover,
   font-weight: 600;
   cursor: help;
 }
+
+/* Coding tasks: the answer is code to type in, with a Copy button */
+.answer-code {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: text;
+}
+.code-note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.code-answer {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1e1f22;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 12px;
+  background: #2b2d31;
+  color: #c9cdd4;
+  font-size: 12px;
+  text-transform: lowercase;
+}
+.code-head .btn,
+.code-head .btn:hover:not(:disabled) {
+  color: #e6e8eb;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.code-head .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.code-answer pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  max-height: 60vh;
+}
+.code-answer code {
+  font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #e6e8eb;
+  /* Not the small grey chip that code gets elsewhere in the app. */
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  white-space: pre;
+  tab-size: 2;
+}
