@@ -99,15 +99,21 @@ function readRate(res: Response): RateInfo {
   return { requests: bucket('requests'), tokens: bucket('tokens') }
 }
 
-/** Reasoning models think before they answer: keep that short (or off) so answers stay fast. */
-function reasoningOptions(t: Target): Record<string, unknown> {
-  if (t.provider === 'gemini') return { reasoning_effort: 'none' }
+/**
+ * Reasoning models think before they answer: keep that short (or off) so answers stay fast. A test
+ * question (multiple choice, an order, code) thinks more, where being right matters more than a
+ * second: with little thought the model sorted the steps before it named their letters.
+ */
+function reasoningOptions(t: Target, think = false): Record<string, unknown> {
+  if (t.provider === 'gemini') return { reasoning_effort: think ? 'low' : 'none' }
+  // On the graphics card thinking would take far too long.
   if (t.provider === 'local') return { chat_template_kwargs: { enable_thinking: false } }
-  return /gpt-oss|qwen/i.test(t.model) ? { reasoning_effort: 'low' } : {}
+  return /gpt-oss|qwen/i.test(t.model) ? { reasoning_effort: think ? 'medium' : 'low' } : {}
 }
 
 /** Room for the model's (hidden) reasoning on top of the visible answer. */
 const REASONING_TOKENS = 400
+const THINKING_TOKENS = 2500
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -301,7 +307,7 @@ export async function chatStream(
   t: Target,
   messages: ChatMessage[],
   onDelta: (text: string) => void,
-  opts: { temperature?: number; maxTokens?: number; signal?: AbortSignal } = {}
+  opts: { temperature?: number; maxTokens?: number; signal?: AbortSignal; think?: boolean } = {}
 ): Promise<string> {
   const res = await requestRaw(
     t,
@@ -313,9 +319,9 @@ export async function chatStream(
         model: t.model,
         messages,
         temperature: opts.temperature ?? 0.5,
-        max_tokens: (opts.maxTokens ?? 600) + REASONING_TOKENS,
+        max_tokens: (opts.maxTokens ?? 600) + (opts.think ? THINKING_TOKENS : REASONING_TOKENS),
         stream: true,
-        ...reasoningOptions(t)
+        ...reasoningOptions(t, opts.think)
       })
     }),
     opts.signal

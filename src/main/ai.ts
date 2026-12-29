@@ -1,4 +1,5 @@
 import { MEETING_LANGUAGES } from '@shared/defaults'
+import { taskKind } from '@shared/task'
 import type {
   AnalyzeRequest,
   AnalyzeResult,
@@ -368,9 +369,14 @@ export function answer(
       { role: 'user', content: user }
     ]
     let sent = false
+    // Code needs room for the whole solution and a steady hand. A test question (code, multiple
+    // choice, an order) gets the larger model and more thought: being right matters more there.
+    const kind = taskKind(req.question)
+    const code = kind === 'code'
+    const test = kind !== 'spoken'
     const text = await withFallback(
-      s.turboAnswers ? s.fastModel : s.smartModel,
-      s.turboAnswers ? 'fast' : 'smart',
+      s.turboAnswers && !test ? s.fastModel : s.smartModel,
+      s.turboAnswers && !test ? 'fast' : 'smart',
       (t) =>
         chatStream(
           t,
@@ -379,7 +385,7 @@ export function answer(
             sent = true
             onDelta(d)
           },
-          { temperature: 0.5, maxTokens: 600, signal }
+          { temperature: test ? 0.2 : 0.5, maxTokens: code ? 1500 : 600, signal, think: test }
         ),
       () => sent
     )

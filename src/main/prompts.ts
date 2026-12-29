@@ -11,7 +11,9 @@ import type {
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isStale, prepBasis } from '@shared/prepBasis'
-import { isMultipleChoice } from '@shared/choice'
+import { hasDropdowns, labelOrderItems } from '@shared/choice'
+import { ASKED_RULE, isNoisy, isTypedAnswer } from '@shared/asked'
+import { taskKind } from '@shared/task'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -200,7 +202,11 @@ export function answerPrompt(
   const who = [s.profile.name || 'the user', s.profile.role ? `a ${s.profile.role}` : '']
     .filter(Boolean)
     .join(', ')
-  if (isMultipleChoice(question)) return choicePrompt(s, who, question, language, length)
+  const kind = taskKind(question)
+  if (kind === 'choice' && hasDropdowns(question)) return dropdownPrompt(who, question, language)
+  if (kind === 'choice') return choicePrompt(s, who, question, language, length)
+  if (kind === 'output') return outputPrompt(who, question, language)
+  if (kind === 'code') return codePrompt(s, who, question, language, history)
   const prepared = preparedBlock(s)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
@@ -216,7 +222,9 @@ Rules:
 - ${MODE_RULES[s.mode]}
 - The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
-Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.${prepared ? `
+Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.${isNoisy(question) ? `
+- Exception: ${ASKED_RULE} If it is a test task with a set answer format (fill in the blank, true or false, match the pairs, a number), write the answer in that format first, then one short sentence why.` : ''}${isTypedAnswer(question) ? `
+- This answer is typed into an answer box on the page, not said: write it as text to paste there. When the box shows a format (for example "Step 1: …", "Step 2: …"), follow it, one step per line. Text already in the box (also after "Already typed in the answer box:") is a placeholder or what someone typed: take only its format from it, never its content. Cover every requirement listed in the task, in plain technical words, complete but short. Plain text: no markdown, bold or headings.` : ''}${prepared ? `
 - "Answers I prepared" are what the user plans to say. When the question is the same as or close to one of them, say the same thing in the same way (shorter or longer to fit the question), and never contradict them.` : ''}
 
 CONTEXT:
@@ -241,6 +249,64 @@ function preparedBlock(s: Settings): string {
   return `\n\n### Answers I prepared\n${items.map((p) => `Q: ${clip(p.question, 200)}\nA: ${clip(p.answer, 700)}`).join('\n\n')}`
 }
 
+/** A question about given code: the exact output it prints, never new code. */
+function outputPrompt(who: string, question: string, language: string): string[] {
+  const system = `You help ${who} with a code output question in a test: given code, say exactly what it prints or returns. The text is usually read from a screenshot, with small reading errors and text from around the question (browser tabs, buttons).
+
+Find the code:
+- The question's code is the code shown with the question, usually right after "What will be the output". Text after the answer box label ("Your answer", "Apna predicted output likho", "Type here") or after "Already typed in the answer box:" was typed by someone or is a placeholder: it is not the question; never use it, even when it looks like the same code.
+- Reading errors: "⇒" is "=>", "€" or "C" can be "(", "I" can be "l", a lost or changed character in a name. Read every line as the valid code it clearly is. When two versions of a line are read, the one with the question is right.
+
+Work it out:
+- Never rewrite, fix or improve the code. Run it in your head exactly as written, line by line, keeping the value of every variable.
+- Watch for the usual traps: type coercion ("2" + 1, == vs ===, truthy and falsy), typeof null, NaN, floating point, var hoisting and the temporal dead zone, closures in loops (var vs let), this in arrow and normal functions, array methods that change the array (sort, splice, push) vs ones that return a new one (map, filter, slice), sort without a compare function sorting as text, integer division and rounding, and the event loop order (all synchronous code, then promise callbacks, then setTimeout).
+
+Rules:
+- First line, exactly: Output:
+- Then the exact output in one fenced block marked text, each printed line on its own line, in the order it is printed, as the browser console shows it (an array as [6, 12], a string without quotes). If the code throws, the error as printed (e.g. TypeError: x is not a function), after any lines printed before it.
+- Then, on one line, why: the key steps in one or two short sentences of ${language}, plain words, no lists or markdown.
+- Never guess the output of code that was not read: when a line of the question's code is cut off or garbled so its meaning is unclear (for example ".filter(num num"), the block says only: Could not read the code clearly. Then, on one line, which line is unclear and that a new screenshot of the code is needed.
+- Nothing else: no code, no headings.${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, then the Output line.` : ''}`
+  return [system, `Question:\n${question}`]
+}
+
+/** A coding task: working code to type in, with one line on the idea first. */
+function codePrompt(s: Settings, who: string, question: string, language: string, history: HistoryItem[]): string[] {
+  const system = `You help ${who} with a coding task in a live interview or test, usually from a screenshot of a code editor or a pasted task. The text may contain small reading errors and text from around the task (browser tabs, buttons, line numbers): find the task and ignore the rest.
+Text read from a screenshot can be wrong in small ways: a wrong capital letter, a missing or changed character, or missing words (underlined names and whole lines get lost). When an example output differs from what the task clearly asks only by such a slip (for example "Olleh" for reversing "hello"), it is a reading error: solve the task as clearly meant, not the slip. Names have slips too ("q" for "g", "C" for "(", "I" for "l"): write every name as it is clearly meant (reverseStrinq is reverseString). When a name is read in two spellings, use the one made of real words, and use it the same everywhere in the code. Fill in a lost function name or starter line from the rest of the task.
+
+Rules:
+- First line: one short sentence in ${language} with the idea of the solution, in plain words.
+- Then the complete, working solution in one fenced code block with its language, e.g. \`\`\`javascript. Use the language of the starter code or the task (JavaScript if none is given).
+- Keep the given function name, parameters and starter lines (like a console.log call) as they are, and fill in the code. No placeholder comments like "your code here".
+- A function returns its result (that is what a call like console.log(fn(x)) prints); it does not print inside unless the task says so. Starter lines outside the function stay outside it, as given.
+- Correct first, then short and easy to read. Handle the edge cases the task mentions.
+- If the task asks what code prints or what is wrong with it, give that answer on the first line, then the fixed code only if a fix is asked for.
+- After the code block, for an algorithm task only, one line with the time and space complexity in plain words.
+- Nothing else: no headings, no notes, no other code blocks.${isNoisy(question) ? `\n- ${ASKED_RULE}` : ''}${history.length ? '\n\nRecent conversation, for what the task refers to:\n' + formatHistory(history.slice(-4)) : ''}`
+  return [system, `Task:\n${question}`]
+}
+
+/**
+ * Matching with one dropdown per item: what to pick in each, one line per dropdown. Its choices are
+ * hidden until a dropdown is opened, and every closed one shows a value that is not the answer.
+ */
+function dropdownPrompt(who: string, question: string, language: string): string[] {
+  const system = `You help ${who} with a matching question in a test where every item has its own dropdown to pick its match (for example A. map(), B. filter(), each with a dropdown). The text is read from a screenshot and may have small reading errors and text from around the question.
+A closed dropdown shows only its current value ("[dropdown, shows: …]"): what was picked so far, not the answer. Its other choices are hidden; an open dropdown lists them.
+
+Write exactly one line per item, in the order of the page, and nothing else:
+A. map() → <what to pick>
+B. filter() → <what to pick>
+
+What to pick:
+- Work out the right match of every item yourself, from what each item really does.
+- A choice shown anywhere on the page (any dropdown's current value, or an open list) is written exactly as shown, with its number, next to the one item it truly matches; each shown choice fits at most one item. Example: "C. find() → 1. First matching element return karta hai".
+- An item whose right choice is not shown gets it in a few plain words, in the language of the page, with no number: never make up an option number.
+- Every item gets a line; never a blank, never "Answer:", never only letters like "A, B, C, D".${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, then the item lines.` : ''}`
+  return [system, `Question:\n${question}`]
+}
+
 /** Multiple choice: name the option to pick first, then say briefly why. */
 function choicePrompt(s: Settings, who: string, question: string, language: string, length: AnswerLength): string[] {
   const why = length === 'long' ? 'two to four short sentences' : 'one or two short sentences'
@@ -252,11 +318,14 @@ Rules:
 - Then, on the next line, in ${why} of ${language}, why that option is right. Always write this reason. Plain words, no lists or markdown.
 - If more than one question is shown, give each its own "Answer:" line, starting with its number, e.g. "Q3 Answer: B) …", each followed by its reason. Skip a question whose options are cut off.
 - If more than one option is correct (the question says "select all" or similar), list every correct letter on the Answer line, e.g. "Answer: A) …, C) …".
+- If the task is to put the items in order (arrange, sequence, correct order), each item keeps the letter it has in the question; items shown without letters are A, B, C… in the order they are listed, before any sorting. Write three lines: first "Items: " with each letter and its item in two or three words, as listed (e.g. "Items: A = API response, B = useEffect, C = fetch"); then the Answer line with every letter in the right order and nothing else (e.g. "Answer: B, C, A"); then the order in a few words.
+- If the task is to match two lists (pairs, "1-B, 2-A"), match each item by its meaning, never by position: the two columns may be listed one after the other and are usually shuffled. A format example such as "1-B, 2-A, 3-C" shows only the shape of the answer, not the answer: work out every pair yourself. Write the Answer line in the format the page asks for (e.g. "Answer: 1-B, 2-A, 3-C, 4-D"), then why in a few words.${isTypedAnswer(question) ? `
+- The answer is typed into a box on the page: the Answer line holds exactly what to type there, in the format the page shows.` : ''}${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, and the Answer line comes right after it.` : ''}
 - Pick the option that is technically correct, using the CONTEXT only for questions about the user.
 
 CONTEXT:
 ${contextBlock(s)}`
-  return [system, `Question:\n${question}`]
+  return [system, `Question:\n${labelOrderItems(question)}`]
 }
 
 /** Meaning + pronunciation for an answer that is already on screen. */

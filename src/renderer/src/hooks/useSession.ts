@@ -16,6 +16,8 @@ import type {
 } from '@shared/types'
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
+import { splitAsked } from '@shared/asked'
+import { taskKind } from '@shared/task'
 import { matchPrepared } from '@shared/match'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
@@ -52,6 +54,8 @@ export interface Suggestion {
   view?: 'prepared' | 'fresh'
   /** The answer was started while the other person was still finishing the question. */
   early?: boolean
+  /** The question the AI found in a pasted or screenshot text (that text has much around it). */
+  asked?: string
 }
 
 /** An answer started from a question that was still being spoken. */
@@ -300,12 +304,18 @@ export function useSession(
         toast(res.error)
         return
       }
-      const answer = res.data.answer
+      // A noisy pasted question: its "Question: …" line goes to the top of the card.
+      const { asked, body: answer } = splitAsked(res.data.answer)
+      // Code is typed in and a test answer is picked, not said: neither needs meaning or pronunciation.
+      // A typed answer is pasted into the page, so it needs no pronunciation either.
+      const code = taskKind(sug.question) !== 'spoken'
       patchSuggestion(id, {
         status: 'done',
         result: { answer, meaning: '', pronunciation: [] },
-        extrasLoading: true
+        extrasLoading: !code,
+        ...(asked ? { asked } : {})
       })
+      if (code) return
       // Meaning and pronunciation come second, so they never delay the answer itself.
       const extras = await window.api.answerExtras({ answer, language: sug.language })
       if (answerTokens.current.get(id) !== token) return
@@ -362,7 +372,8 @@ export function useSession(
     ): string => {
       const s = settingsRef.current
       // A question answered before the meeting shows that answer at once; a fresh one is still written.
-      const prepared = isMultipleChoice(question) ? null : matchPrepared(question, currentPrepared(s))
+      // A prepared answer is something to say: only for a spoken question.
+      const prepared = taskKind(question) !== 'spoken' ? null : matchPrepared(question, currentPrepared(s))
       const sug: Suggestion = {
         id: uid(),
         lineId,

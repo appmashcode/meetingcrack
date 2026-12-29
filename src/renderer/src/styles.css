@@ -2957,8 +2957,8 @@ select:disabled {
 .ask-bar {
   flex-shrink: 0;
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
+  flex-direction: column;
+  gap: 6px;
   padding: 6px 6px 6px 8px;
   border-top: 1px solid var(--border);
   background: var(--panel);
@@ -2966,6 +2966,20 @@ select:disabled {
 .ask-bar.dragging {
   background: rgba(0, 95, 184, 0.06);
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+.ask-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.ask-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ask-tools .btn {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 .ask-bar textarea {
   flex: 1;
@@ -4125,4 +4139,164 @@ button.hist-item:hover,
   font-size: 11px;
   font-weight: 600;
   cursor: help;
+}
+
+/* Coding tasks: the answer is code to type in, with a Copy button */
+.answer-code {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: text;
+}
+.code-note {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.code-answer {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1e1f22;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 12px;
+  background: #2b2d31;
+  color: #c9cdd4;
+  font-size: 12px;
+  text-transform: lowercase;
+}
+.code-head .btn,
+.code-head .btn:hover:not(:disabled) {
+  color: #e6e8eb;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.code-head .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.code-answer pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  max-height: 60vh;
+}
+.code-answer code {
+  font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #e6e8eb;
+  /* Not the small grey chip that code gets elsewhere in the app. */
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  white-space: pre;
+  tab-size: 2;
+}
+
+/* A test answer (an option or an order) is read, not said: smaller, one line under another */
+.answer-text.test {
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+  white-space: pre-line;
+}
+
+/* An answer to type into a box on the page: copy it in one click */
+.copy-answer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.copy-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* What to do with the answer: say it, type it, select, output, code */
+.q-kind {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+  background: #eef2f7;
+  color: #3d4a5c;
+}
+.q-kind.spoken {
+  background: #e8f5ec;
+  color: #1d6b3a;
+}
+.q-kind.typed,
+.q-kind.output,
+.q-kind.code {
+  background: #f1ecfb;
+  color: #5b3aa6;
+}
+.q-kind.choice {
+  background: #fdf1e2;
+  color: #8a5300;
+}
+
+/* The question's number on the page */
+.q-number {
+  margin-right: 6px;
+  font-weight: 700;
+}
+
+/* Closed dropdowns: how to see their option numbers */
+.dropdown-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+/* Dropdown matching: one row per dropdown with what to pick in it */
+.dropdown-picks {
+  display: grid;
+  gap: 8px;
+}
+.dd-row {
+  display: grid;
+  grid-template-columns: 26px minmax(70px, max-content) 16px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.dd-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #eef2f7;
+  font-weight: 700;
+}
+.dd-item {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-weight: 600;
+}
+.dd-pick {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f4f4f5;
+  color: #3f3f46;
+}
+.dd-pick.exact {
+  background: #e8f5ec;
+  color: #1d6b3a;
+  font-weight: 600;
 }

@@ -73,56 +73,61 @@ export const AskBar = memo(function AskBar({
         void image(e.dataTransfer.files[0])
       }}
     >
-      <textarea
-        ref={box}
-        rows={1}
-        value={text}
-        placeholder="Type or paste a question or screenshot, then Enter"
-        title="Enter answers it. Copied it somewhere else? Ctrl+Shift+V answers it from any app."
-        onChange={(e) => {
-          setText(e.target.value)
-          fit()
-        }}
-        onPaste={(e) => {
-          const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'))
-          if (file) {
-            e.preventDefault()
-            void image(file)
-          }
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            ask()
-          }
-        }}
-      />
-      <button
-        type="button"
-        className="icon-btn ask-send"
-        onClick={ask}
-        disabled={!text.trim()}
-        title="Answer (Enter)"
-      >
-        <Icon name="sparkle" size={16} />
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        onClick={() => void askClipboard()}
-        title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
-      >
-        <Icon name="paste" size={16} />
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        onClick={() => void shoot()}
-        disabled={shooting}
-        title="Take a screenshot of your screen and answer the question on it (this window stays out of it)"
-      >
-        <Icon name="camera" size={16} />
-      </button>
+      {/* Always here, also once an answer has replaced the big buttons in the middle. */}
+      <div className="ask-tools">
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs"
+          onClick={() => void askClipboard()}
+          title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
+        >
+          <Icon name="paste" size={13} /> Paste question or screenshot
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-xs"
+          onClick={() => void shoot()}
+          disabled={shooting}
+          title="Take a screenshot of your screen and answer the question on it (this window stays out of it)"
+        >
+          <Icon name="camera" size={13} /> {shooting ? 'Taking…' : 'Take screenshot'}
+        </button>
+      </div>
+      <div className="ask-row">
+        <textarea
+          ref={box}
+          rows={1}
+          value={text}
+          placeholder="Type or paste a question, then Enter"
+          title="Enter answers it. Copied it somewhere else? Ctrl+Shift+V answers it from any app."
+          onChange={(e) => {
+            setText(e.target.value)
+            fit()
+          }}
+          onPaste={(e) => {
+            const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'))
+            if (file) {
+              e.preventDefault()
+              void image(file)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              ask()
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="icon-btn ask-send"
+          onClick={ask}
+          disabled={!text.trim()}
+          title="Answer (Enter)"
+        >
+          <Icon name="sparkle" size={16} />
+        </button>
+      </div>
     </div>
   )
 })

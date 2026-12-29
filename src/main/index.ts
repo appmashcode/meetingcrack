@@ -21,7 +21,7 @@ import { MIN_OPACITY } from '@shared/defaults'
 import type { AnswerRequest, BackupProviderId, HotkeyAction, OverlayPosition, Settings } from '@shared/types'
 import * as ai from './ai'
 import { importTextFile } from './files'
-import { readImageText } from './ocr'
+import { readScreenshotText } from './vision'
 import { probeLimits, setLimitHandler, setRateHandler, testKey } from './groq'
 import {
   addAccount,
@@ -743,7 +743,7 @@ function registerIpc(): void {
   ipcMain.handle('screen:capture', () => captureScreen())
   ipcMain.handle('ocr:read', async (_e, pngBase64: string) => {
     try {
-      const text = await readImageText(Buffer.from(String(pngBase64 ?? ''), 'base64'))
+      const text = await readScreenshotText(Buffer.from(String(pngBase64 ?? ''), 'base64'))
       return { ok: true, data: { text } }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
