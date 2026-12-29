@@ -89,7 +89,15 @@ export async function readImageText(png: Buffer): Promise<string> {
   // Both read at the same time, in two processes: about a third faster than one after the other.
   const texts = (await Promise.all(images.map((image, i) => runOcr(image, i)))).map((t) => t.trim())
   // On a tie the red-free version wins: it is the one without hidden words.
-  return texts.reduce((best, t) => (letters(t) >= letters(best) ? t : best), '')
+  return fixSlips(texts.reduce((best, t) => (letters(t) >= letters(best) ? t : best), ''))
+}
+
+/**
+ * Reading slips that are never right, fixed so the AI gets real names: "g" read as "q" (English
+ * has "inq" only before "u": reverseStrinq is reverseString), "l" read as "I" in console.log.
+ */
+export function fixSlips(text: string): string {
+  return text.replace(/inq(?!u)/g, 'ing').replace(/\bconsole\.Iog\b/g, 'console.log')
 }
 
 function runOcr(jpg: Buffer, tag: number): Promise<string> {

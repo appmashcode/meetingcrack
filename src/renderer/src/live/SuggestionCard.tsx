@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { PronunciationTip, Settings } from '@shared/types'
-import { isMultipleChoice, pickedOptions } from '@shared/choice'
+import { isMultipleChoice, isOrdering, pickedOptions } from '@shared/choice'
+import { splitAsked } from '@shared/asked'
 import { isCodingTask, splitCode } from '@shared/code'
 import { factSources, findUnbacked, splitByFlags } from '@shared/factGuard'
 import type { Session } from '../hooks/useSession'
@@ -44,7 +45,12 @@ export function SuggestionCard({
   useEffect(() => setPrompting(false), [sug?.id, sug?.view])
 
   const view = sug?.prepared ? (sug.view ?? 'prepared') : 'fresh'
-  const text = !sug ? '' : view === 'prepared' ? sug.prepared!.answer : (sug.result?.answer ?? '')
+  // While a noisy pasted question is answered, its "Question: …" line arrives first: it goes to the top.
+  const live = splitAsked(sug?.result?.answer ?? '')
+  const asked = sug?.asked || live.asked
+  const full = !sug ? '' : view === 'prepared' ? sug.prepared!.answer : live.body
+  // A test answer: the "Items:" line only helps the AI keep the letters right; it is not shown.
+  const text = !!sug && isMultipleChoice(sug.question) ? full.replace(/^\s*Items\s*:.*(\n|$)/im, '').trim() : full
   const streaming = !!sug && view === 'fresh' && sug.status === 'loading'
   const choice = !!sug && isMultipleChoice(sug.question)
   // Code is typed in, not said: no fact marks, reading guide or meaning.
@@ -111,7 +117,7 @@ export function SuggestionCard({
     <section className="suggestion">
       <div className="sug-q">
         <div className="q-body">
-          <p className="q-text" title={sug.source ? sug.question : undefined}>
+          <p className="q-text" title={sug.source ? `Read from the ${sug.source === 'screenshot' ? 'screenshot' : 'pasted text'}:\n${sug.question}` : undefined}>
             {sug.source && (
               <span className="q-source">
                 <Icon name={sug.source === 'screenshot' ? 'image' : 'copy'} size={11} />
@@ -124,7 +130,7 @@ export function SuggestionCard({
                 Early
               </span>
             )}
-            {sug.question}
+            {asked || sug.question}
           </p>
           {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
         </div>
@@ -214,20 +220,28 @@ export function SuggestionCard({
         )}
         {result && (
           <>
-            {isMultipleChoice(sug.question) && pickedOptions(result.answer).length > 0 && (
+            {isMultipleChoice(sug.question) && pickedOptions(text).length > 0 && (
               <div className="picked">
-                {pickedOptions(result.answer).map((p, i) => (
+                {pickedOptions(text).map((p, i) => (
                   <span key={i} className="picked-chip">
                     <Icon name="check" size={16} />
                     {p.question && <span className="picked-q">{p.question}</span>}
-                    Select <b>{p.letters.join(', ')}</b>
+                    {isOrdering(sug.question) && p.letters.length > 1 ? (
+                      <>
+                        Order <b>{p.letters.join(' → ')}</b>
+                      </>
+                    ) : (
+                      <>
+                        Select <b>{p.letters.join(', ')}</b>
+                      </>
+                    )}
                   </span>
                 ))}
               </div>
             )}
             {prompting && !streaming ? (
               <Teleprompter
-                text={result.answer}
+                text={text}
                 wpm={settings.promptWpm}
                 onWpm={(promptWpm) => onSettings({ promptWpm })}
                 follow={settings.captureMic}
@@ -236,7 +250,7 @@ export function SuggestionCard({
                 onClose={() => setPrompting(false)}
               />
             ) : (
-              <AnswerText text={result.answer} flags={flags} caret={loading} />
+              <AnswerText text={text} flags={flags} caret={loading} test={choice} />
             )}
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
             {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
@@ -384,7 +398,18 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 }
 
 /** The answer, with details the user never wrote down marked so they are checked before saying them. */
-function AnswerText({ text, flags, caret }: { text: string; flags: ReturnType<typeof findUnbacked>; caret?: boolean }) {
+function AnswerText({
+  text,
+  flags,
+  caret,
+  test
+}: {
+  text: string
+  flags: ReturnType<typeof findUnbacked>
+  caret?: boolean
+  /** A test answer (an option or an order): read, not said, so smaller, line by line. */
+  test?: boolean
+}) {
   // An answer with code: words as small notes, code as code.
   if (text.includes('```')) {
     return (
@@ -397,7 +422,7 @@ function AnswerText({ text, flags, caret }: { text: string; flags: ReturnType<ty
     )
   }
   return (
-    <p className="answer-text">
+    <p className={`answer-text${test ? ' test' : ''}`}>
       {splitByFlags(text, flags).map((p, i) =>
         p.flag ? (
           <mark key={i} className="fact-flag" title="This is not in your details. Check it before you say it.">

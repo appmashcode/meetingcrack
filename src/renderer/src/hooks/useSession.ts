@@ -17,6 +17,7 @@ import type {
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
 import { isCodingTask } from '@shared/code'
+import { splitAsked } from '@shared/asked'
 import { matchPrepared } from '@shared/match'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
@@ -53,6 +54,8 @@ export interface Suggestion {
   view?: 'prepared' | 'fresh'
   /** The answer was started while the other person was still finishing the question. */
   early?: boolean
+  /** The question the AI found in a pasted or screenshot text (that text has much around it). */
+  asked?: string
 }
 
 /** An answer started from a question that was still being spoken. */
@@ -301,13 +304,15 @@ export function useSession(
         toast(res.error)
         return
       }
-      const answer = res.data.answer
-      // Code is typed in, not said: it needs no meaning or pronunciation.
-      const code = isCodingTask(sug.question)
+      // A noisy pasted question: its "Question: …" line goes to the top of the card.
+      const { asked, body: answer } = splitAsked(res.data.answer)
+      // Code is typed in and a test answer is picked, not said: neither needs meaning or pronunciation.
+      const code = isCodingTask(sug.question) || isMultipleChoice(sug.question)
       patchSuggestion(id, {
         status: 'done',
         result: { answer, meaning: '', pronunciation: [] },
-        extrasLoading: !code
+        extrasLoading: !code,
+        ...(asked ? { asked } : {})
       })
       if (code) return
       // Meaning and pronunciation come second, so they never delay the answer itself.

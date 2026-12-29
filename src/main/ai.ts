@@ -1,5 +1,6 @@
 import { MEETING_LANGUAGES } from '@shared/defaults'
 import { isCodingTask } from '@shared/code'
+import { isMultipleChoice } from '@shared/choice'
 import type {
   AnalyzeRequest,
   AnalyzeResult,
@@ -369,11 +370,13 @@ export function answer(
       { role: 'user', content: user }
     ]
     let sent = false
-    // Code needs room for the whole solution and a steady hand; it is also never sped up with the fast model.
+    // Code needs room for the whole solution and a steady hand. A test question (code, multiple
+    // choice, an order) gets the larger model and more thought: being right matters more there.
     const code = isCodingTask(req.question)
+    const test = code || isMultipleChoice(req.question)
     const text = await withFallback(
-      s.turboAnswers && !code ? s.fastModel : s.smartModel,
-      s.turboAnswers && !code ? 'fast' : 'smart',
+      s.turboAnswers && !test ? s.fastModel : s.smartModel,
+      s.turboAnswers && !test ? 'fast' : 'smart',
       (t) =>
         chatStream(
           t,
@@ -382,7 +385,7 @@ export function answer(
             sent = true
             onDelta(d)
           },
-          { temperature: code ? 0.2 : 0.5, maxTokens: code ? 1500 : 600, signal }
+          { temperature: test ? 0.2 : 0.5, maxTokens: code ? 1500 : 600, signal, think: test }
         ),
       () => sent
     )
