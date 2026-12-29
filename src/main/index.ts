@@ -446,6 +446,36 @@ function setupMediaPermissions(): void {
   )
 }
 
+/**
+ * A picture of the screen the window is on, without the window: it is kept out of screen captures
+ * for that moment (as "Hide from screen share" does), so it stays on screen with no flash.
+ */
+async function captureScreen(): Promise<{ ok: true; data: { png: string } } | { ok: false; error: string }> {
+  if (!win || win.isDestroyed()) return { ok: false, error: 'The window is not open.' }
+  const display = screen.getDisplayMatching(win.getBounds())
+  const hidden = getSettings().hideFromScreenShare
+  try {
+    if (!hidden) {
+      win.setContentProtection(true)
+      // Windows applies it with the next frame.
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    const f = display.scaleFactor || 1
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(display.size.width * f), height: Math.round(display.size.height * f) }
+    })
+    const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0]
+    if (!source || source.thumbnail.isEmpty()) return { ok: false, error: 'Could not take a screenshot. Try again.' }
+    return { ok: true, data: { png: source.thumbnail.toPNG().toString('base64') } }
+  } catch (err) {
+    console.error('screen capture failed:', err)
+    return { ok: false, error: 'Could not take a screenshot. Try again.' }
+  } finally {
+    if (!hidden && win && !win.isDestroyed()) win.setContentProtection(false)
+  }
+}
+
 const HOTKEYS: Record<string, HotkeyAction | 'toggle-window'> = {
   'CommandOrControl+Shift+Space': 'answer',
   'CommandOrControl+Shift+E': 'explain',
@@ -670,6 +700,7 @@ function registerIpc(): void {
     const text = clipboard.readText().trim()
     return text ? { kind: 'text', text } : { kind: 'empty' }
   })
+  ipcMain.handle('screen:capture', () => captureScreen())
   ipcMain.handle('ocr:read', async (_e, pngBase64: string) => {
     try {
       const text = await readImageText(Buffer.from(String(pngBase64 ?? ''), 'base64'))

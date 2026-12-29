@@ -449,6 +449,16 @@ export function useSession(
     [askText, toast]
   )
 
+  /** The Screenshot button: takes one of the screen (without this window) and answers it, as if pasted. */
+  const askScreen = useCallback(async (): Promise<void> => {
+    const shot = await window.api.captureScreen()
+    if (!shot.ok) {
+      toast(shot.error)
+      return
+    }
+    await askImage(shot.data.png)
+  }, [askImage, toast])
+
   /** Ctrl+Shift+V or the Paste button: answers whatever was copied last, text or screenshot. */
   const askClipboard = useCallback(async (): Promise<void> => {
     const clip = await window.api.readClipboard()
@@ -977,6 +987,7 @@ export function useSession(
     askText,
     askImage,
     askClipboard,
+    askScreen,
     meetingLanguage,
     start,
     stop,

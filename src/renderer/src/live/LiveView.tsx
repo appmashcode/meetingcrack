@@ -336,7 +336,12 @@ export function LiveView({
             </button>
           )}
           {/* Always on screen, next to the transcript: a pasted question is answered while listening goes on. */}
-          <AskBar askText={session.askText} askImage={session.askImage} askClipboard={session.askClipboard} />
+          <AskBar
+            askText={session.askText}
+            askImage={session.askImage}
+            askClipboard={session.askClipboard}
+            askScreen={session.askScreen}
+          />
         </div>
       </div>
 
