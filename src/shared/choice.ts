@@ -6,6 +6,38 @@ const ASKS_TO_ORDER =
   /\b(arrange|re-?arrange|sequence|put\s+(them|these|the\s+\w+)\s+in\s+(the\s+)?(correct|right)?\s*order|(correct|right|proper)\s+order|order\s+(the|these)\s+(steps|items|events))\b/i
 
 /** A task to put items in order (several lines, never one spoken sentence). */
+/**
+ * Each item picks its match in its own dropdown: the vision reader marks one "[dropdown, shows: …]",
+ * and in OCR text the dropdowns' current value repeats under every item.
+ */
+export function hasDropdowns(question: string): boolean {
+  if (/\[dropdown\b/i.test(question)) return true
+  const counts = new Map<string, number>()
+  for (const line of question.split('\n')) {
+    const l = line.trim().toLowerCase()
+    if (l.length >= 12) counts.set(l, (counts.get(l) ?? 0) + 1)
+  }
+  return [...counts.values()].some((n) => n >= 3)
+}
+
+export interface DropdownPick {
+  letter: string
+  item: string
+  pick: string
+  /** The pick is a choice shown on the page, with its number: select exactly that. */
+  numbered: boolean
+}
+
+/** "A. map() → 2. Array ko transform karta hai": what to pick in each dropdown, from the answer. */
+export function dropdownPicks(answer: string): DropdownPick[] {
+  const out: DropdownPick[] = []
+  for (const line of answer.split('\n')) {
+    const m = line.match(/^\s*\**([A-H])\s*[.):]\s*(.+?)\s*(?:→|->|=>|—)\s*(.+?)\s*$/)
+    if (m) out.push({ letter: m[1], item: m[2].replace(/\*+/g, '').trim(), pick: m[3].replace(/\*+/g, '').trim(), numbered: /^\d+\s*[.)]/.test(m[3].trim()) })
+  }
+  return out
+}
+
 export function isOrdering(question: string): boolean {
   return question.split('\n').filter((l) => l.trim()).length >= 4 && ASKS_TO_ORDER.test(question)
 }

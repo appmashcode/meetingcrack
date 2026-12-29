@@ -9,7 +9,7 @@ export function isNoisy(question: string): boolean {
 
 /** The line every prompt asks for first when the question is noisy. */
 export const ASKED_RULE =
-  'The text has lines from around the question (browser tabs, buttons, other windows). The very first line of your reply, exactly: "Question: " and the question or task found in the text, short, in its own language, with no answer in it. When a line starts with "Question:" or "Task:", use what it asks; never a title, a topic, a category or a score. Then your answer below it, as the rules say.'
+  'The text has lines from around the question (browser tabs, buttons, other windows). The very first line of your reply, exactly: "Question: " and the question or task found in the text, short, in its own language, with no answer in it, and without its number, title, tags or level. When a line starts with "Question:" or "Task:", use what it asks; never a title, a topic, a category or a score. Then your answer below it, as the rules say.'
 
 /** An answer box to type into ("Apna answer type karo", "Type your answer"): the answer is pasted, not said. */
 const TYPE_ANSWER =

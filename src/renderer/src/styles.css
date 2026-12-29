@@ -4253,3 +4253,50 @@ button.hist-item:hover,
   margin-right: 6px;
   font-weight: 700;
 }
+
+/* Closed dropdowns: how to see their option numbers */
+.dropdown-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+/* Dropdown matching: one row per dropdown with what to pick in it */
+.dropdown-picks {
+  display: grid;
+  gap: 8px;
+}
+.dd-row {
+  display: grid;
+  grid-template-columns: 26px minmax(70px, max-content) 16px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.dd-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #eef2f7;
+  font-weight: 700;
+}
+.dd-item {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-weight: 600;
+}
+.dd-pick {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f4f4f5;
+  color: #3f3f46;
+}
+.dd-pick.exact {
+  background: #e8f5ec;
+  color: #1d6b3a;
+  font-weight: 600;
+}

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { PronunciationTip, Settings } from '@shared/types'
-import { isMultipleChoice, isOrdering, pickedOptions } from '@shared/choice'
+import { dropdownPicks, hasDropdowns, isMultipleChoice, isOrdering, pickedOptions } from '@shared/choice'
 import { answerToType, guessAsked, isNoisy, isTypedAnswer, questionNumber, splitAsked } from '@shared/asked'
 import { TASK_LABEL, taskKind } from '@shared/task'
 import { splitCode } from '@shared/code'
@@ -65,6 +65,11 @@ export function SuggestionCard({
   // An answer box on the page: the answer is pasted there, so it gets a Copy button. Code and
   // output come in a block with its own Copy button.
   const typed = kind === 'typed' || (choice && !!sug && isTypedAnswer(sug.question))
+  // One dropdown per item: a row per dropdown with what to pick in it. A pick without a number is a
+  // choice not seen yet, so the card says how to see the option numbers.
+  const picks = choice && !!sug && hasDropdowns(sug.question) ? dropdownPicks(text) : []
+  const dropdowns = picks.length >= 2
+  const unseen = dropdowns && picks.some((p) => !p.numbered)
 
   // Details in the answer that the user never wrote down: checked once the answer is complete.
   const sources = useMemo(() => factSources(settings), [settings])
@@ -237,7 +242,7 @@ export function SuggestionCard({
         )}
         {result && (
           <>
-            {isMultipleChoice(sug.question) && pickedOptions(text).length > 0 && (
+            {isMultipleChoice(sug.question) && !dropdowns && pickedOptions(text).length > 0 && (
               <div className="picked">
                 {pickedOptions(text).map((p, i) => (
                   <span key={i} className="picked-chip">
@@ -268,7 +273,16 @@ export function SuggestionCard({
                 onClose={() => setPrompting(false)}
               />
             ) : (
-              <AnswerText text={text} flags={flags} caret={loading} test={choice || typed} output={kind === 'output'} />
+              dropdowns ? (
+                <DropdownPicks picks={picks} />
+              ) : (
+                <AnswerText text={text} flags={flags} caret={loading} test={choice || typed} output={kind === 'output'} />
+              )
+            )}
+            {unseen && !loading && (
+              <p className="code-note dropdown-hint">
+                <Icon name="image" size={12} /> Green: select exactly this option. Grey: not seen yet, pick the option that means this, or open one dropdown and take a screenshot to get its number.
+              </p>
             )}
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
             {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
@@ -386,6 +400,22 @@ export function SuggestionCard({
         </button>
       </div>
     </section>
+  )
+}
+
+/** What to pick in each dropdown: its letter and item, then the choice, highlighted when it is one shown on the page. */
+function DropdownPicks({ picks }: { picks: ReturnType<typeof dropdownPicks> }) {
+  return (
+    <div className="dropdown-picks">
+      {picks.map((p) => (
+        <div key={p.letter + p.item} className="dd-row">
+          <span className="dd-letter">{p.letter}</span>
+          <span className="dd-item">{p.item}</span>
+          <Icon name="right" size={14} />
+          <span className={`dd-pick${p.numbered ? ' exact' : ''}`}>{p.pick}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 

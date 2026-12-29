@@ -17,7 +17,7 @@ const MAX_WIDTH = 1920
 /** After a limit, the OCR alone for a while: no request that is sure to fail. */
 const LIMIT_PAUSE_MS = 60_000
 
-const PROMPT = `Write out the whole question or task in this screenshot as plain text, from its first line (title, number, task statement) to its last (answer options, examples, the answer box label), exactly as shown: every word, option and line of code character for character, with line breaks and indentation. A task can be split into panels (statement, examples, code editor): copy every panel. Code in a code editor belongs to the task. If an answer box already has text typed in it, copy that text last, after a line "Already typed in the answer box:". Leave out browser tabs, menus, buttons and other windows. Do not answer it and add nothing of your own.`
+const PROMPT = `Write out the whole question or task in this screenshot as plain text, from its first line (title, number, task statement) to its last (answer options, examples, the answer box label), exactly as shown: every word, option and line of code character for character, with line breaks and indentation. A task can be split into panels (statement, examples, code editor): copy every panel. Code in a code editor belongs to the task. A closed dropdown (select box) shows only its current value: write it as "[dropdown, shows: <value>]" on the line of its item. An open dropdown list: copy every option in it. If an answer box already has text typed in it, copy that text last, after a line "Already typed in the answer box:". Leave out browser tabs, menus, buttons and other windows. Do not answer it and add nothing of your own.`
 
 let pausedUntil = 0
 

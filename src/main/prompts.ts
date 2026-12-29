@@ -11,7 +11,7 @@ import type {
 } from '@shared/types'
 import { PERSON_FIELDS } from '@shared/defaults'
 import { isStale, prepBasis } from '@shared/prepBasis'
-import { labelOrderItems } from '@shared/choice'
+import { hasDropdowns, labelOrderItems } from '@shared/choice'
 import { ASKED_RULE, isNoisy, isTypedAnswer } from '@shared/asked'
 import { taskKind } from '@shared/task'
 
@@ -203,6 +203,7 @@ export function answerPrompt(
     .filter(Boolean)
     .join(', ')
   const kind = taskKind(question)
+  if (kind === 'choice' && hasDropdowns(question)) return dropdownPrompt(who, question, language)
   if (kind === 'choice') return choicePrompt(s, who, question, language, length)
   if (kind === 'output') return outputPrompt(who, question, language)
   if (kind === 'code') return codePrompt(s, who, question, language, history)
@@ -284,6 +285,26 @@ Rules:
 - After the code block, for an algorithm task only, one line with the time and space complexity in plain words.
 - Nothing else: no headings, no notes, no other code blocks.${isNoisy(question) ? `\n- ${ASKED_RULE}` : ''}${history.length ? '\n\nRecent conversation, for what the task refers to:\n' + formatHistory(history.slice(-4)) : ''}`
   return [system, `Task:\n${question}`]
+}
+
+/**
+ * Matching with one dropdown per item: what to pick in each, one line per dropdown. Its choices are
+ * hidden until a dropdown is opened, and every closed one shows a value that is not the answer.
+ */
+function dropdownPrompt(who: string, question: string, language: string): string[] {
+  const system = `You help ${who} with a matching question in a test where every item has its own dropdown to pick its match (for example A. map(), B. filter(), each with a dropdown). The text is read from a screenshot and may have small reading errors and text from around the question.
+A closed dropdown shows only its current value ("[dropdown, shows: …]"): what was picked so far, not the answer. Its other choices are hidden; an open dropdown lists them.
+
+Write exactly one line per item, in the order of the page, and nothing else:
+A. map() → <what to pick>
+B. filter() → <what to pick>
+
+What to pick:
+- Work out the right match of every item yourself, from what each item really does.
+- A choice shown anywhere on the page (any dropdown's current value, or an open list) is written exactly as shown, with its number, next to the one item it truly matches; each shown choice fits at most one item. Example: "C. find() → 1. First matching element return karta hai".
+- An item whose right choice is not shown gets it in a few plain words, in the language of the page, with no number: never make up an option number.
+- Every item gets a line; never a blank, never "Answer:", never only letters like "A, B, C, D".${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, then the item lines.` : ''}`
+  return [system, `Question:\n${question}`]
 }
 
 /** Multiple choice: name the option to pick first, then say briefly why. */
