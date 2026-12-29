@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { PronunciationTip, Settings } from '@shared/types'
 import { isMultipleChoice, isOrdering, pickedOptions } from '@shared/choice'
-import { splitAsked } from '@shared/asked'
+import { answerToType, guessAsked, isNoisy, isTypedAnswer, splitAsked } from '@shared/asked'
 import { isCodingTask, splitCode } from '@shared/code'
 import { factSources, findUnbacked, splitByFlags } from '@shared/factGuard'
 import type { Session } from '../hooks/useSession'
@@ -55,15 +55,18 @@ export function SuggestionCard({
   const choice = !!sug && isMultipleChoice(sug.question)
   // Code is typed in, not said: no fact marks, reading guide or meaning.
   const coding = !!sug && !choice && isCodingTask(sug.question)
+  // An answer box on the page: the answer is pasted there, so it gets a Copy button.
+  const typed = !!sug && !coding && isTypedAnswer(sug.question)
 
   // Details in the answer that the user never wrote down: checked once the answer is complete.
   const sources = useMemo(() => factSources(settings), [settings])
   const theirLines = session.lines
   const flags = useMemo(() => {
-    if (!sug || !text || streaming || choice || coding) return []
+    // Test answers are technical, not about the user: step numbers and status codes are not made-up facts.
+    if (!sug || !text || streaming || choice || coding || typed) return []
     const heard = theirLines.filter((l) => l.speaker === 'them' && l.text).map((l) => ({ speaker: l.speaker, text: l.text }))
     return findUnbacked(text, sources, sug.question, heard)
-  }, [sug, text, streaming, choice, coding, sources, theirLines])
+  }, [sug, text, streaming, choice, coding, typed, sources, theirLines])
 
   if (!sug) {
     const listening = session.status === 'listening'
@@ -130,7 +133,7 @@ export function SuggestionCard({
                 Early
               </span>
             )}
-            {asked || sug.question}
+            {asked || (isNoisy(sug.question) && guessAsked(sug.question)) || sug.question}
           </p>
           {sug.questionMeaning && <p className="meaning">{sug.questionMeaning}</p>}
         </div>
@@ -239,6 +242,7 @@ export function SuggestionCard({
                 ))}
               </div>
             )}
+            {typed && !loading && text && <CopyAnswer text={choice ? answerToType(text) : text} />}
             {prompting && !streaming ? (
               <Teleprompter
                 text={text}
@@ -250,7 +254,7 @@ export function SuggestionCard({
                 onClose={() => setPrompting(false)}
               />
             ) : (
-              <AnswerText text={text} flags={flags} caret={loading} test={choice} />
+              <AnswerText text={text} flags={flags} caret={loading} test={choice || typed} />
             )}
             {result.meaning && <p className="meaning answer-meaning">{result.meaning}</p>}
             {sug.extrasLoading && <p className="meaning pending">loading meaning…</p>}
@@ -327,7 +331,7 @@ export function SuggestionCard({
           className={`icon-btn ${prompting ? 'on' : ''}`}
           title={prompting ? 'Close the reading guide' : 'Reading guide: lights up the words at speaking speed'}
           onClick={() => setPrompting(!prompting)}
-          disabled={!text || streaming || choice || coding}
+          disabled={!text || streaming || choice || coding || typed}
         >
           <Icon name="prompter" size={16} />
         </button>
@@ -368,6 +372,29 @@ export function SuggestionCard({
         </button>
       </div>
     </section>
+  )
+}
+
+/** For an answer box on the page: copies the answer, then says how to paste it. */
+function CopyAnswer({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => setCopied(false), [text])
+  return (
+    <div className="copy-answer">
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        onClick={() => {
+          void window.api.copy(text)
+          setCopied(true)
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={14} /> {copied ? 'Copied' : 'Copy answer'}
+      </button>
+      <span className="copy-hint">
+        {copied ? 'Click the answer box on the page and press Ctrl+V.' : 'Then paste it into the answer box.'}
+      </span>
+    </div>
   )
 }
 

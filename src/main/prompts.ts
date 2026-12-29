@@ -13,7 +13,7 @@ import { PERSON_FIELDS } from '@shared/defaults'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { isMultipleChoice, labelOrderItems } from '@shared/choice'
 import { isCodingTask } from '@shared/code'
-import { ASKED_RULE, isNoisy } from '@shared/asked'
+import { ASKED_RULE, isNoisy, isTypedAnswer } from '@shared/asked'
 
 const MODE_LABEL: Record<MeetingMode, string> = {
   interview: 'job interview',
@@ -220,7 +220,8 @@ Rules:
 - The user's own instructions in the CONTEXT (custom instructions, rates and availability) come first. When one of them conflicts with a rule above, including the length (for example an introduction they want to last about a minute; people speak about 130 words a minute), follow the instruction of the user.${spokenLengthRule(customOf(s)) ? `\n- ${spokenLengthRule(customOf(s))}` : ''}
 
 Output ONLY the words the user will say. No quotes, no labels like "Answer:", no explanation before or after.${isNoisy(question) ? `
-- Exception: ${ASKED_RULE} If it is a test task with a set answer format (fill in the blank, true or false, match the pairs, a number), write the answer in that format first, then one short sentence why.` : ''}${prepared ? `
+- Exception: ${ASKED_RULE} If it is a test task with a set answer format (fill in the blank, true or false, match the pairs, a number), write the answer in that format first, then one short sentence why.` : ''}${isTypedAnswer(question) ? `
+- This answer is typed into an answer box on the page, not said: write it as text to paste there. When the box shows a format (for example "Step 1: …", "Step 2: …"), follow it, one step per line. Cover every requirement listed in the task, in plain technical words, complete but short. Plain text: no markdown, bold or headings.` : ''}${prepared ? `
 - "Answers I prepared" are what the user plans to say. When the question is the same as or close to one of them, say the same thing in the same way (shorter or longer to fit the question), and never contradict them.` : ''}
 
 CONTEXT:
@@ -273,7 +274,9 @@ Rules:
 - Then, on the next line, in ${why} of ${language}, why that option is right. Always write this reason. Plain words, no lists or markdown.
 - If more than one question is shown, give each its own "Answer:" line, starting with its number, e.g. "Q3 Answer: B) …", each followed by its reason. Skip a question whose options are cut off.
 - If more than one option is correct (the question says "select all" or similar), list every correct letter on the Answer line, e.g. "Answer: A) …, C) …".
-- If the task is to put the items in order (arrange, sequence, correct order), each item keeps the letter it has in the question; items shown without letters are A, B, C… in the order they are listed, before any sorting. Write three lines: first "Items: " with each letter and its item in two or three words, as listed (e.g. "Items: A = API response, B = useEffect, C = fetch"); then the Answer line with every letter in the right order and nothing else (e.g. "Answer: B, C, A"); then the order in a few words.${isNoisy(question) ? `\n- ${ASKED_RULE} The Answer line comes right after it.` : ''}
+- If the task is to put the items in order (arrange, sequence, correct order), each item keeps the letter it has in the question; items shown without letters are A, B, C… in the order they are listed, before any sorting. Write three lines: first "Items: " with each letter and its item in two or three words, as listed (e.g. "Items: A = API response, B = useEffect, C = fetch"); then the Answer line with every letter in the right order and nothing else (e.g. "Answer: B, C, A"); then the order in a few words.
+- If the task is to match two lists (pairs, "1-B, 2-A"), match each item by its meaning, never by position: the two columns may be listed one after the other and are usually shuffled. A format example such as "1-B, 2-A, 3-C" shows only the shape of the answer, not the answer: work out every pair yourself. Write the Answer line in the format the page asks for (e.g. "Answer: 1-B, 2-A, 3-C, 4-D"), then why in a few words.${isTypedAnswer(question) ? `
+- The answer is typed into a box on the page: the Answer line holds exactly what to type there, in the format the page shows.` : ''}${isNoisy(question) ? `\n- ${ASKED_RULE} So the reply starts with the "Question:" line, and the Answer line comes right after it.` : ''}
 - Pick the option that is technically correct, using the CONTEXT only for questions about the user.
 
 CONTEXT:

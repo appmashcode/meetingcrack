@@ -1,6 +1,7 @@
 import { MEETING_LANGUAGES } from '@shared/defaults'
 import { isCodingTask } from '@shared/code'
 import { isMultipleChoice } from '@shared/choice'
+import { isTypedAnswer } from '@shared/asked'
 import type {
   AnalyzeRequest,
   AnalyzeResult,
@@ -373,7 +374,7 @@ export function answer(
     // Code needs room for the whole solution and a steady hand. A test question (code, multiple
     // choice, an order) gets the larger model and more thought: being right matters more there.
     const code = isCodingTask(req.question)
-    const test = code || isMultipleChoice(req.question)
+    const test = code || isMultipleChoice(req.question) || isTypedAnswer(req.question)
     const text = await withFallback(
       s.turboAnswers && !test ? s.fastModel : s.smartModel,
       s.turboAnswers && !test ? 'fast' : 'smart',

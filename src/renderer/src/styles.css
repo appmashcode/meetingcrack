@@ -4206,3 +4206,16 @@ button.hist-item:hover,
   font-weight: 400;
   white-space: pre-line;
 }
+
+/* An answer to type into a box on the page: copy it in one click */
+.copy-answer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.copy-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+}

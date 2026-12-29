@@ -17,7 +17,7 @@ import type {
 import { AudioCapture, getMicStream, getSystemAudioStream } from '../audio/capture'
 import { isMultipleChoice } from '@shared/choice'
 import { isCodingTask } from '@shared/code'
-import { splitAsked } from '@shared/asked'
+import { isTypedAnswer, splitAsked } from '@shared/asked'
 import { matchPrepared } from '@shared/match'
 import { isStale, prepBasis } from '@shared/prepBasis'
 import { shownAnswer } from '../lib/answer'
@@ -307,7 +307,8 @@ export function useSession(
       // A noisy pasted question: its "Question: …" line goes to the top of the card.
       const { asked, body: answer } = splitAsked(res.data.answer)
       // Code is typed in and a test answer is picked, not said: neither needs meaning or pronunciation.
-      const code = isCodingTask(sug.question) || isMultipleChoice(sug.question)
+      // A typed answer is pasted into the page, so it needs no pronunciation either.
+      const code = isCodingTask(sug.question) || isMultipleChoice(sug.question) || isTypedAnswer(sug.question)
       patchSuggestion(id, {
         status: 'done',
         result: { answer, meaning: '', pronunciation: [] },
