@@ -199,7 +199,10 @@ async function requestRaw(t: Target, path: string, init: () => RequestInit, canc
       throw new GroqError(
         msg === 'timeout'
           ? `${name} took too long to respond. Please try again.`
-          : `Could not reach ${name}. Check your internet connection.`
+          : t.provider === 'local'
+            ? // The local AI runs on this PC: no internet is involved, it is loading or has stopped.
+              'Local AI is not answering: it may still be loading, or it stopped. Wait a moment and try again.'
+            : `Could not reach ${name}. Check your internet connection.`
       )
     }
     if (isGroq) {
