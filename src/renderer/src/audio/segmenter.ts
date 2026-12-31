@@ -11,6 +11,11 @@ export interface SegmenterOptions {
    * everything said so far, so a question can be read and answered a moment earlier.
    */
   onPartial?: (samples: Float32Array) => void
+  /**
+   * While following is on (setProgress): about every second of speech, its last few seconds, so
+   * the reading guide can find the word the user is on.
+   */
+  onProgress?: (samples: Float32Array) => void
 }
 
 const FRAME_MS = 100
@@ -24,6 +29,8 @@ const PREROLL_FRAMES = 3
 const MIN_THRESHOLD = 0.006
 const PARTIAL_PAUSE_MS = 200 // a short pause: maybe the end of the question, maybe a breath
 const PARTIAL_MIN_VOICED_MS = 800
+const PROGRESS_EVERY_MS = 1000
+const PROGRESS_TAIL_FRAMES = 35 // 3.5 s: enough for the last few words, short for Whisper
 
 export class Segmenter {
   private noiseFloor = 0.004
@@ -34,8 +41,15 @@ export class Segmenter {
   private voicedMs = 0
   private frames: Float32Array[] = []
   private preroll: Float32Array[] = []
+  private progress = false
+  private progressAtMs = 0 // utterance length when onProgress last fired
 
   constructor(private readonly opts: SegmenterOptions) {}
+
+  /** Turns the every-second look at the speech on or off. */
+  setProgress(on: boolean): void {
+    this.progress = on
+  }
 
   push(frame: Float32Array): void {
     let sum = 0
@@ -66,6 +80,10 @@ export class Segmenter {
         this.silenceMs += FRAME_MS
       }
       const lengthMs = this.frames.length * FRAME_MS
+      if (this.progress && this.opts.onProgress && voiced && lengthMs - this.progressAtMs >= PROGRESS_EVERY_MS && this.voicedMs >= 600) {
+        this.progressAtMs = lengthMs
+        this.opts.onProgress(join(this.frames.slice(-PROGRESS_TAIL_FRAMES)))
+      }
       if (this.opts.onPartial && this.silenceMs === PARTIAL_PAUSE_MS && this.voicedMs >= PARTIAL_MIN_VOICED_MS) {
         this.partialVoicedMs = this.voicedMs
         this.opts.onPartial(join(this.frames.slice(0, this.frames.length - 1)))
@@ -91,6 +109,7 @@ export class Segmenter {
     const voicedMs = this.voicedMs
     const asPartial = this.partialVoicedMs === voicedMs
     this.partialVoicedMs = -1
+    this.progressAtMs = 0
     // Drop most of the trailing silence; keep a little so words are not clipped.
     const trailing = Math.max(0, Math.floor(this.silenceMs / FRAME_MS) - 3)
     const kept = trailing ? frames.slice(0, frames.length - trailing) : frames

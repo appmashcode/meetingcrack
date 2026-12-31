@@ -170,6 +170,7 @@ export function useSession(
   const startedAtRef = useRef(Date.now())
 
   const statusRef = useRef<SessionStatus>('idle')
+  const onProgressRef = useRef<(wav: ArrayBuffer) => Promise<void>>(async () => undefined)
   const linesRef = useRef<LiveLine[]>([])
   const suggestionsRef = useRef<Suggestion[]>([])
   const activeRef = useRef(-1)
@@ -776,6 +777,8 @@ export function useSession(
         onUtterance: (wav, asPartial) => void onUtterance(speaker, wav, asPartial),
         // Only the other person's questions are answered, so only their speech is read early.
         onPartial: speaker === 'them' ? (wav) => void onPartial(wav) : undefined,
+        // The user's own speech, while the reading guide follows it.
+        onProgress: speaker === 'you' ? (wav) => void onProgressRef.current(wav) : undefined,
         onLevel: (level, speaking) => {
           const l = levelsRef.current
           levelsRef.current =
@@ -801,6 +804,7 @@ export function useSession(
         const you = makeCapture('you', await getMicStream(settingsRef.current.micDeviceId))
         await you.start()
         capturesRef.current.you = you
+        you.setProgress(follow.current.on)
       } catch (err) {
         console.error(err)
         toast('No microphone found. Only the other person is being heard.')
@@ -954,6 +958,28 @@ export function useSession(
   // The level meters read this themselves, so the voice level never redraws the whole transcript.
   const readLevels = useCallback((): Levels => levelsRef.current, [])
 
+  // The reading guide follows the user word by word: while it asks, the microphone's last seconds
+  // are read about every second, on this computer only, one at a time (a busy Whisper skips them).
+  const [heard, setHeard] = useState<{ text: string; at: number } | null>(null)
+  const follow = useRef({ on: false, hint: '' })
+  const followBusy = useRef(false)
+  const followSpeech = useCallback((on: boolean, hint = '') => {
+    follow.current = { on, hint }
+    capturesRef.current.you?.setProgress(on)
+  }, [])
+  onProgressRef.current = async (wav: ArrayBuffer) => {
+    if (!follow.current.on || followBusy.current) return
+    followBusy.current = true
+    try {
+      const res = await window.api.transcribe({ audio: wav, speaker: 'you', prompt: follow.current.hint || undefined, partial: true, reading: true })
+      if (res.ok && res.data.text.trim() && follow.current.on) setHeard({ text: res.data.text, at: Date.now() })
+    } catch {
+      /* the next look comes in a second */
+    } finally {
+      followBusy.current = false
+    }
+  }
+
   // Dev only: fills the live view with a sample conversation to check the layout.
   useEffect(() => {
     if (!import.meta.env.DEV && import.meta.env.VITE_DEMO !== '1') return
@@ -994,6 +1020,8 @@ export function useSession(
     summary,
     toasts,
     readLevels,
+    heard,
+    followSpeech,
     notesPath,
     askText,
     askImage,

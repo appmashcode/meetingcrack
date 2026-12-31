@@ -3493,13 +3493,14 @@ select:disabled {
   transition: color 0.15s, background-color 0.15s;
   color: var(--text);
 }
+/* Karaoke: what was said stays blue, the word being said is solid blue */
 .prompter-text .pw.read {
-  color: var(--faint);
+  color: #2f6fb3;
 }
 .prompter-text .pw.now {
-  background: rgba(0, 95, 184, 0.16);
-  color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(0, 95, 184, 0.16);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 3px var(--accent);
 }
 .prompter-bar {
   display: flex;
@@ -4299,4 +4300,20 @@ button.hist-item:hover,
   background: #e8f5ec;
   color: #1d6b3a;
   font-weight: 600;
+}
+
+/* The reading guide opens by itself */
+.prompter-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.prompter-auto input {
+  accent-color: var(--accent);
 }
