@@ -462,10 +462,30 @@ function createWindow(show = !startHidden): void {
   }
 }
 
+/** The image on the clipboard as PNG (a screenshot from Win+Shift+S), or null when there is none. */
+async function clipboardImage(): Promise<Buffer | null> {
+  try {
+    for (const item of await clipboard.read()) {
+      const type = item.types.includes('image/png') ? 'image/png' : item.types.find((t) => t.startsWith('image/'))
+      if (!type) continue
+      const data = Buffer.from(await ((await item.getType(type)) as Blob).arrayBuffer())
+      if (!data.length) continue
+      if (type === 'image/png') return data
+      // Another image kind (a bitmap, a JPEG): turned into PNG, which the rest of the app reads.
+      const image = nativeImage.createFromBuffer(data)
+      if (!image.isEmpty()) return image.toPNG()
+    }
+  } catch (err) {
+    console.warn('[clipboard] could not read an image:', err instanceof Error ? err.message : err)
+  }
+  return null
+}
+
 function setupMediaPermissions(): void {
   const ses = session.defaultSession
   ses.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media' || permission === 'clipboard-sanitized-write')
+    // Since Electron 45 the system sound (getDisplayMedia) asks for "display-capture", the mic for "media".
+    callback(permission === 'media' || permission === 'display-capture' || permission === 'clipboard-sanitized-write')
   })
   // getDisplayMedia() in the renderer gets the whole system's audio (loopback) without a picker.
   ses.setDisplayMediaRequestHandler(
@@ -735,10 +755,10 @@ function registerIpc(): void {
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))
   // What was copied last: a screenshot wins over text, because Win+Shift+S puts only an image there.
-  ipcMain.handle('clipboard:read', () => {
-    const image = clipboard.readImage()
-    if (!image.isEmpty()) return { kind: 'image', png: image.toPNG().toString('base64') }
-    const text = clipboard.readText().trim()
+  ipcMain.handle('clipboard:read', async () => {
+    const png = await clipboardImage()
+    if (png) return { kind: 'image', png: png.toString('base64') }
+    const text = (await clipboard.readText()).trim()
     return text ? { kind: 'text', text } : { kind: 'empty' }
   })
   ipcMain.handle('screen:capture', () => captureScreen())
