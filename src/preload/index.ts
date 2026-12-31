@@ -55,6 +55,7 @@ const api: Api = {
   getMeeting: (id) => ipcRenderer.invoke('history:get', id),
   searchMeetings: (query) => ipcRenderer.invoke('history:search', query),
   deleteMeeting: (id) => ipcRenderer.invoke('history:delete', id),
+  setMeetingCompany: (id, company) => ipcRenderer.invoke('history:company', id, company),
   clearMeetings: () => ipcRenderer.invoke('history:clear'),
 
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),

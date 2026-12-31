@@ -159,6 +159,8 @@ export interface Settings {
   saveHistory: boolean
   /** Delete saved meetings after this many days; 0 keeps them. */
   historyDays: number
+  /** The company or client of the next meeting: kept with it in the history and told to the AI. */
+  meetingWith: string
   /**
    * Interview Mode was folded into Client Call: its fields and prepared answers were moved over
    * once. Set so that happens only once.
@@ -489,6 +491,8 @@ export interface MeetingRecord {
   summary?: SummaryResult
   /** The PDF notes, when they were saved. */
   notesPath?: string
+  /** The company or client the meeting was with. */
+  company?: string
 }
 
 /** A saved meeting in the list, without everything that was said. */
@@ -498,6 +502,7 @@ export interface MeetingMeta {
   endedAt: number
   mode: MeetingMode
   title: string
+  company: string
   preview: string
   lineCount: number
   qaCount: number

@@ -132,6 +132,8 @@ export function contextBlock(s: Settings): string {
     )
     parts.push(`### About the user\n${[name, role].filter(Boolean).join(', ')}${facts.length ? '\n' + facts.join('\n') : ''}`)
   }
+  // The company or client on the other side, so "why us?" and similar get the right name.
+  if (s.meetingWith?.trim()) parts.push(`### Meeting with\n${clip(s.meetingWith, 120)} (the company or client the user is talking to)`)
 
   if (s.mode === 'interview') {
     const c = s.contexts.interview
