@@ -1,5 +1,6 @@
 import { memo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { Spinner } from '../components/ui'
 
 /** Reads a pasted or dropped image file as base64 data (without the data: prefix). */
 function fileToBase64(file: File): Promise<string> {
@@ -73,27 +74,28 @@ export const AskBar = memo(function AskBar({
         void image(e.dataTransfer.files[0])
       }}
     >
-      {/* Always here, also once an answer has replaced the big buttons in the middle. */}
-      <div className="ask-tools">
+      <div className="ask-row">
+        {/* Always here, also once an answer has replaced the big buttons in the middle: small, with
+            what they do on hover. */}
         <button
           type="button"
-          className="btn btn-ghost btn-xs"
+          className="icon-btn ask-tool"
           onClick={() => void askClipboard()}
-          title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
+          title="Paste question or screenshot: answers what you copied, text or a screenshot (Ctrl+Shift+V)"
+          aria-label="Paste question or screenshot"
         >
-          <Icon name="paste" size={13} /> Paste question or screenshot
+          <Icon name="paste" size={16} />
         </button>
         <button
           type="button"
-          className="btn btn-ghost btn-xs"
+          className="icon-btn ask-tool"
           onClick={() => void shoot()}
           disabled={shooting}
-          title="Take a screenshot of your screen and answer the question on it (this window stays out of it)"
+          title="Take screenshot: answers the question on your screen. This window stays out of the picture"
+          aria-label="Take screenshot"
         >
-          <Icon name="camera" size={13} /> {shooting ? 'Taking…' : 'Take screenshot'}
+          {shooting ? <Spinner small /> : <Icon name="camera" size={16} />}
         </button>
-      </div>
-      <div className="ask-row">
         <textarea
           ref={box}
           rows={1}
