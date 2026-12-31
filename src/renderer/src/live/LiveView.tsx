@@ -239,7 +239,7 @@ export function LiveView({
             type="button"
             className="icon-btn"
             onClick={() => void window.api.resetOverlayPlace()}
-            title="Fit to the top of the screen"
+            title="Fit back to its place at the top of the screen"
             aria-label="Fit to the top of the screen"
           >
             <Icon name="fit-top" size={16} />
@@ -264,11 +264,11 @@ export function LiveView({
                 type="button"
                 className="icon-btn"
                 onClick={session.togglePause}
-                title={status === 'paused' ? 'Resume (Ctrl+Shift+L)' : 'Pause (Ctrl+Shift+L)'}
+                title={status === 'paused' ? 'Resume listening (Ctrl+Shift+L)' : 'Pause listening: nothing is heard until you resume (Ctrl+Shift+L)'}
               >
                 <Icon name={status === 'paused' ? 'play' : 'pause'} size={16} />
               </button>
-              <button type="button" className="icon-btn danger" onClick={() => void session.stop()} title="Stop">
+              <button type="button" className="icon-btn danger" onClick={() => void session.stop()} title="Stop listening and save the meeting notes">
                 <Icon name="stop" size={15} />
               </button>
             </>
@@ -282,7 +282,7 @@ export function LiveView({
             className="icon-btn"
             onClick={() => void session.runSummary()}
             disabled={!session.lines.some((l) => l.text) && !session.suggestions.some((s) => s.source)}
-            title="Meeting summary"
+            title="Meeting summary: the main points and what to do next"
           >
             <Icon name="doc" size={16} />
           </button>

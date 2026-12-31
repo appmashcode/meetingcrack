@@ -93,7 +93,7 @@ export function HistoryPage({ settings, onSettings }: { settings: Settings; onSe
           autoFocus
         />
         {query && (
-          <button type="button" className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search">
+          <button type="button" className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search" title="Clear the search">
             <Icon name="x" size={14} />
           </button>
         )}

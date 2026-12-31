@@ -367,7 +367,7 @@ export function SuggestionCard({
         <button
           type="button"
           className={`icon-btn ${prompting ? 'on' : ''}`}
-          title={prompting ? 'Close the reading guide' : 'Reading guide: lights up the words at speaking speed'}
+          title={prompting ? 'Close the reading guide' : 'Reading guide: lights up each word as you say it'}
           onClick={() => setPrompting(!prompting)}
           disabled={!text || streaming || choice || coding || typed}
         >
@@ -376,7 +376,7 @@ export function SuggestionCard({
         <button
           type="button"
           className={`icon-btn ${sug.simplify ? 'on' : ''}`}
-          title="Simplify (Ctrl+Shift+S)"
+          title="Simplify: shorter answer in easier words (Ctrl+Shift+S)"
           onClick={session.simplify}
           disabled={loading}
         >
@@ -385,7 +385,7 @@ export function SuggestionCard({
         <button
           type="button"
           className={`icon-btn ${sug.explain ? 'on' : ''}`}
-          title="Explain question (Ctrl+Shift+E)"
+          title="Explain the question in your own language (Ctrl+Shift+E)"
           onClick={() => void session.explain()}
           disabled={sug.explain?.status === 'loading'}
         >
@@ -394,7 +394,7 @@ export function SuggestionCard({
         <button
           type="button"
           className="icon-btn"
-          title="New answer"
+          title="New answer: writes this answer again"
           disabled={loading}
           onClick={() => session.regenerate({ simplify: false })}
         >

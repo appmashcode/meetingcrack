@@ -203,12 +203,12 @@ export function Teleprompter({
           <Icon name={done ? 'refresh' : playing ? 'pause' : 'play'} size={15} />
         </button>
         <span className="prompter-speed" title="Speaking speed, words a minute">
-          <button type="button" className="icon-btn" disabled={wpm <= WPM_RANGE.min} onClick={() => onWpm(wpm - WPM_RANGE.step)} aria-label="Slower">
+          <button type="button" className="icon-btn" disabled={wpm <= WPM_RANGE.min} onClick={() => onWpm(wpm - WPM_RANGE.step)} aria-label="Slower" title="Slower: fewer words a minute">
             <Icon name="minus" size={14} />
           </button>
           <b>{wpm}</b>
           <span>words/min</span>
-          <button type="button" className="icon-btn" disabled={wpm >= WPM_RANGE.max} onClick={() => onWpm(wpm + WPM_RANGE.step)} aria-label="Faster">
+          <button type="button" className="icon-btn" disabled={wpm >= WPM_RANGE.max} onClick={() => onWpm(wpm + WPM_RANGE.step)} aria-label="Faster" title="Faster: more words a minute">
             <Icon name="plus" size={14} />
           </button>
         </span>
