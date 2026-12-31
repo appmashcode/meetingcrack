@@ -36,6 +36,7 @@ import {
   saveSettings,
   setActiveAccount,
   setProvider,
+  unlockSecrets,
   usableAccountKeys
 } from './store'
 import { onAiStatus } from './aiStatus'
@@ -639,8 +640,8 @@ function registerIpc(): void {
     syncLocalLlm()
     return getPublicState()
   })
-  ipcMain.handle('account:add', (_e, label: string, key: string) => {
-    addAccount(String(label ?? ''), String(key ?? ''))
+  ipcMain.handle('account:add', async (_e, label: string, key: string) => {
+    await addAccount(String(label ?? ''), String(key ?? ''))
     return getPublicState()
   })
   ipcMain.handle('account:remove', (_e, id: string) => {
@@ -674,9 +675,9 @@ function registerIpc(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
-  ipcMain.handle('provider:set', (_e, id: BackupProviderId, key: string, accountId?: string) => {
+  ipcMain.handle('provider:set', async (_e, id: BackupProviderId, key: string, accountId?: string) => {
     if (id !== 'gemini' && id !== 'cloudflare') return getPublicState()
-    setProvider(id, key ? { key: String(key), accountId: accountId ? String(accountId) : undefined } : null)
+    await setProvider(id, key ? { key: String(key), accountId: accountId ? String(accountId) : undefined } : null)
     return getPublicState()
   })
   ipcMain.handle('provider:test', (_e, id: BackupProviderId | 'local') => ai.testBackup(id))
@@ -813,11 +814,13 @@ if (!app.requestSingleInstanceLock()) {
   // Opening the app again (shortcut, Start menu) shows the running one, also from the tray.
   app.on('second-instance', showWindow)
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId(APP_ID)
     loadDevEnv()
-    importEnvAccounts()
-    importEnvProviders()
+    // The saved keys are opened first: everything below may need one.
+    await unlockSecrets()
+    await importEnvAccounts()
+    await importEnvProviders()
     // The folder the user chose for the AI models, before the engines look for their files.
     setModelsDir(getSettings().modelsDir)
     // Meetings older than the user wants to keep are deleted when the app starts.

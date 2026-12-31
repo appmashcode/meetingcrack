@@ -52,20 +52,61 @@ const file = (): string => join(app.getPath('userData'), 'settings.json')
 
 let data: StoredData | null = null
 
-function encrypt(value: string): SecretValue {
-  return safeStorage.isEncryptionAvailable()
-    ? { encrypted: true, value: safeStorage.encryptString(value).toString('base64') }
-    : { encrypted: false, value }
+// Keys are locked with the OS (DPAPI on Windows) through Electron's async safeStorage. They are
+// opened once when the app starts (unlockSecrets) and then read from memory, so nothing that needs
+// a key ever waits for it.
+const opened = new Map<string, string>()
+let canEncrypt = false
+
+/** Locks a key for saving; remembers it open, so it can be used at once. */
+async function encrypt(value: string): Promise<SecretValue> {
+  if (!canEncrypt) return { encrypted: false, value }
+  const locked = (await safeStorage.encryptStringAsync(value)).toString('base64')
+  opened.set(locked, value)
+  return { encrypted: true, value: locked }
 }
 
+/** The open key: from memory, filled by unlockSecrets and encrypt. */
 function decrypt(secret: SecretValue | undefined): string {
   if (!secret?.value) return ''
-  try {
-    return secret.encrypted ? safeStorage.decryptString(Buffer.from(secret.value, 'base64')) : secret.value
-  } catch (err) {
-    console.error('Could not decrypt API key:', err)
-    return ''
-  }
+  return secret.encrypted ? (opened.get(secret.value) ?? '') : secret.value
+}
+
+/**
+ * Opens every saved key once, when the app is ready and before anything uses one. A key the OS asks
+ * to lock again (its own key changed), or one saved while locking was not available, is locked
+ * again and saved.
+ */
+export async function unlockSecrets(): Promise<void> {
+  canEncrypt = await safeStorage.isAsyncEncryptionAvailable().catch(() => false)
+  const d = load()
+  const secrets = [...d.accounts.map((a) => a.key), ...Object.values(d.providers).map((p) => p?.key)].filter(
+    (s): s is SecretValue => !!s?.value
+  )
+  let changed = false
+  await Promise.all(
+    secrets.map(async (s) => {
+      try {
+        let value = s.value
+        let lockAgain = !s.encrypted
+        if (s.encrypted) {
+          const res = await safeStorage.decryptStringAsync(Buffer.from(s.value, 'base64'))
+          // A key locked on another PC or Windows account opens as nothing: say so instead of failing quietly.
+          if (!res.result) throw new Error('it opened empty (saved on another PC or Windows account?)')
+          opened.set(s.value, res.result)
+          value = res.result
+          lockAgain = res.shouldReEncrypt
+        }
+        if (lockAgain && canEncrypt) {
+          Object.assign(s, await encrypt(value))
+          changed = true
+        }
+      } catch (err) {
+        console.error('Could not decrypt API key:', err instanceof Error ? err.message : err)
+      }
+    })
+  )
+  if (changed) persist()
 }
 
 function load(): StoredData {
@@ -125,7 +166,7 @@ export function getApiKey(): string {
 }
 
 /** Adds an account, or renames the one that already holds this key. Returns false for a blank key. */
-export function addAccount(label: string, key: string): boolean {
+export async function addAccount(label: string, key: string): Promise<boolean> {
   const value = key.trim()
   if (!value) return false
   const d = load()
@@ -135,7 +176,7 @@ export function addAccount(label: string, key: string): boolean {
     existing.label = name
     delete existing.invalid
   } else {
-    const account = { id: randomUUID(), label: name, key: encrypt(value) }
+    const account = { id: randomUUID(), label: name, key: await encrypt(value) }
     d.accounts.push(account)
     if (!activeAccount() || d.accounts.length === 1) d.activeId = account.id
   }
@@ -232,10 +273,10 @@ export function getProvider(id: BackupProviderId): ProviderCreds | null {
   return { key, accountId: p?.accountId }
 }
 
-export function setProvider(id: BackupProviderId, creds: ProviderCreds | null): void {
+export async function setProvider(id: BackupProviderId, creds: ProviderCreds | null): Promise<void> {
   const d = load()
   if (creds?.key.trim()) {
-    d.providers[id] = { key: encrypt(creds.key.trim()), accountId: creds.accountId?.trim() || undefined }
+    d.providers[id] = { key: await encrypt(creds.key.trim()), accountId: creds.accountId?.trim() || undefined }
   } else {
     delete d.providers[id]
   }
@@ -251,7 +292,7 @@ export function usableAccountKeys(): string[] {
 }
 
 /** Imports GROQ_API_KEY and GROQ_API_KEY_<NAME> environment variables as accounts. */
-export function importEnvAccounts(): void {
+export async function importEnvAccounts(): Promise<void> {
   const d = load()
   const known = new Set(d.accounts.map((a) => decrypt(a.key)))
   for (const [name, raw] of Object.entries(process.env)) {
@@ -259,7 +300,7 @@ export function importEnvAccounts(): void {
     const value = raw?.trim()
     if (!match || !value || known.has(value)) continue
     const label = match[1] ? match[1].charAt(0) + match[1].slice(1).toLowerCase() : 'Default'
-    addAccount(label, value)
+    await addAccount(label, value)
     known.add(value)
   }
 }
@@ -268,7 +309,7 @@ export function importEnvAccounts(): void {
  * Imports backup providers from GEMINI_API_KEY[_<NAME>] and the matching pair
  * CLOUDFLARE_ACCOUNT_ID[_<NAME>] + CLOUDFLARE_API_TOKEN[_<NAME>]. Never overwrites a key set in the app.
  */
-export function importEnvProviders(): void {
+export async function importEnvProviders(): Promise<void> {
   const env = process.env
   const byPrefix = (prefix: string): [string, string][] =>
     Object.entries(env)
@@ -277,13 +318,13 @@ export function importEnvProviders(): void {
       .sort(([a], [b]) => a.localeCompare(b))
   if (!load().providers.gemini) {
     const gemini = byPrefix('GEMINI_API_KEY')[0]
-    if (gemini) setProvider('gemini', { key: gemini[1] })
+    if (gemini) await setProvider('gemini', { key: gemini[1] })
   }
   if (!load().providers.cloudflare) {
     for (const [suffix, token] of byPrefix('CLOUDFLARE_API_TOKEN')) {
       const accountId = env[`CLOUDFLARE_ACCOUNT_ID${suffix}`]?.trim()
       if (accountId) {
-        setProvider('cloudflare', { key: token, accountId })
+        await setProvider('cloudflare', { key: token, accountId })
         break
       }
     }
