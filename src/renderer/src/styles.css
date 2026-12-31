@@ -2211,6 +2211,11 @@ input[type='range'] {
   background: var(--accent-soft);
   color: var(--accent);
 }
+/* An on button stays blue under the mouse too, so on and off are always clear. */
+.icon-btn.on:hover:not(:disabled) {
+  background: rgba(0, 95, 184, 0.18);
+  color: var(--accent);
+}
 .opacity-pop {
   position: fixed;
   z-index: 50;

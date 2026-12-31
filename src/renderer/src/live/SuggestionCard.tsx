@@ -317,7 +317,7 @@ export function SuggestionCard({
         )}
       </div>
 
-      {sug.explain && (
+      {sug.explain && !sug.explain.hidden && (
         <div className="explain">
           {sug.explain.status === 'loading' && (
             <span className="muted">
@@ -376,16 +376,19 @@ export function SuggestionCard({
         <button
           type="button"
           className={`icon-btn ${sug.simplify ? 'on' : ''}`}
-          title="Simplify: shorter answer in easier words (Ctrl+Shift+S)"
+          aria-pressed={sug.simplify}
+          title={sug.simplify ? 'Simplify is on. Click to get the full answer back (Ctrl+Shift+S)' : 'Simplify: shorter answer in easier words (Ctrl+Shift+S)'}
           onClick={session.simplify}
-          disabled={loading}
+          // While a simpler answer is being written, a click still brings the full one back.
+          disabled={loading && !(sug.simplify && sug.normalResult)}
         >
           <Icon name="feather" size={16} />
         </button>
         <button
           type="button"
-          className={`icon-btn ${sug.explain ? 'on' : ''}`}
-          title="Explain the question in your own language (Ctrl+Shift+E)"
+          className={`icon-btn ${sug.explain && !sug.explain.hidden ? 'on' : ''}`}
+          aria-pressed={!!sug.explain && !sug.explain.hidden}
+          title={sug.explain && !sug.explain.hidden ? 'Close the explanation (Ctrl+Shift+E)' : 'Explain the question in your own language (Ctrl+Shift+E)'}
           onClick={() => void session.explain()}
           disabled={sug.explain?.status === 'loading'}
         >

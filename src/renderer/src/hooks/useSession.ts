@@ -47,7 +47,10 @@ export interface Suggestion {
   result?: AnswerResult
   extrasLoading?: boolean
   error?: string
-  explain?: { status: 'loading' | 'done' | 'error'; data?: ExplainResult; error?: string }
+  /** The explanation of the question; `hidden` when the user closed it (kept to show again at once). */
+  explain?: { status: 'loading' | 'done' | 'error'; data?: ExplainResult; error?: string; hidden?: boolean }
+  /** The full answer from before Simplify, brought back at once when Simplify is turned off. */
+  normalResult?: AnswerResult
   /** An answer written before the meeting for a question like this one: shown at once. */
   prepared?: PreparedAnswer
   /** Which answer the card shows when there is a prepared one: it, or the one written now. */
@@ -488,12 +491,27 @@ export function useSession(
     (changes: Partial<Pick<Suggestion, 'length' | 'style' | 'simplify'>> = {}) => {
       const sug = activeSuggestion()
       if (!sug) return
+      // Simplify keeps the full answer, so turning it off brings that back without asking again.
+      const keep =
+        changes.simplify === true && !sug.simplify && sug.status === 'done' && sug.result
+          ? { normalResult: sug.normalResult ?? sug.result }
+          : { normalResult: undefined }
       // Asking for a new answer means the one written now, not the prepared one.
-      patchSuggestion(sug.id, { ...changes, ...(sug.prepared ? { view: 'fresh' as const } : {}) })
+      patchSuggestion(sug.id, { ...changes, ...keep, ...(sug.prepared ? { view: 'fresh' as const } : {}) })
       void runAnswer(sug.id)
     },
     [patchSuggestion, runAnswer]
   )
+
+  /** Stops the answer being written for a card, so it cannot replace what the card shows now. */
+  const stopAnswer = (id: string): void => {
+    const token = answerTokens.current.get(id)
+    if (!token) return
+    if (streamOwners.current.has(token)) void window.api.cancelAnswer(token)
+    streamOwners.current.delete(token)
+    answerTokens.current.delete(id)
+    pendingDeltas.current.delete(id)
+  }
 
   /** Shows the prepared answer or the one written now, on a card that has both. */
   const showView = useCallback(
@@ -520,8 +538,27 @@ export function useSession(
     [regenerate, updateSettings]
   )
 
-  const simplify = useCallback(() => regenerate({ simplify: true }), [regenerate])
+  /** Simplify turns on and off: off brings the full answer back at once. */
+  const simplify = useCallback(() => {
+    const sug = activeSuggestion()
+    if (!sug) return
+    if (!sug.simplify) return regenerate({ simplify: true })
+    if (sug.normalResult) {
+      stopAnswer(sug.id)
+      patchSuggestion(sug.id, {
+        simplify: false,
+        result: sug.normalResult,
+        normalResult: undefined,
+        status: 'done',
+        error: undefined,
+        extrasLoading: false
+      })
+      return
+    }
+    regenerate({ simplify: false })
+  }, [regenerate, patchSuggestion])
 
+  /** Explain opens and closes: closing hides it, opening again shows the same one at once. */
   const explain = useCallback(async () => {
     let sug = activeSuggestion()
     if (!sug) {
@@ -530,6 +567,16 @@ export function useSession(
       if (!sug) return
     }
     const id = sug.id
+    const shown = sug.explain
+    if (shown?.status === 'loading') return
+    if (shown && !shown.hidden) {
+      patchSuggestion(id, { explain: { ...shown, hidden: true } })
+      return
+    }
+    if (shown?.status === 'done') {
+      patchSuggestion(id, { explain: { ...shown, hidden: false } })
+      return
+    }
     patchSuggestion(id, { explain: { status: 'loading' } })
     const res = await window.api.explain({
       question: sug.question,
