@@ -82,6 +82,7 @@ export interface Api {
   getMeeting(id: string): Promise<MeetingRecord | null>
   searchMeetings(query: string): Promise<MeetingHit[]>
   deleteMeeting(id: string): Promise<void>
+  setMeetingCompany(id: string, company: string): Promise<MeetingMeta | null>
   clearMeetings(): Promise<void>
 
   copy(text: string): Promise<void>

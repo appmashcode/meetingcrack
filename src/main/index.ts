@@ -43,7 +43,7 @@ import { getLocalLlmStatus, installLocalLlm, onLocalLlmStatus, refreshLocalLlm, 
 import { getLocalSttStatus, installLocalStt, onLocalSttStatus, refreshLocalStt, startLocalStt, stopLocalStt } from './whisper'
 import { pauseDownloads, setModelsDir } from './localTools'
 import { systemInfo } from './system'
-import { deleteAllMeetings, deleteMeeting, getMeeting, listMeetings, purgeOldMeetings, saveMeeting, searchMeetings } from './history'
+import { deleteAllMeetings, deleteMeeting, getMeeting, listMeetings, purgeOldMeetings, saveMeeting, searchMeetings, setMeetingCompany } from './history'
 
 export const APP_NAME = 'BridgeTalk'
 const APP_ID = 'com.bridgetalk.app'
@@ -730,6 +730,7 @@ function registerIpc(): void {
   ipcMain.handle('history:get', (_e, id: string) => getMeeting(id))
   ipcMain.handle('history:search', (_e, query: string) => searchMeetings(query))
   ipcMain.handle('history:delete', (_e, id: string) => deleteMeeting(id))
+  ipcMain.handle('history:company', (_e, id: string, company: string) => setMeetingCompany(id, company))
   ipcMain.handle('history:clear', () => deleteAllMeetings())
 
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text ?? '')))

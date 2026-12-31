@@ -484,6 +484,21 @@ export function ModePage({
             </button>
           ))}
         </div>
+        <label className="meet-with">
+          <span className="meet-with-icon">
+            <Icon name="briefcase" size={16} />
+          </span>
+          <span className="meet-with-text">
+            <b>Who is this meeting with?</b>
+            <small>The company or client. Kept with the meeting in History, so later you know which meeting was with whom.</small>
+          </span>
+          <input
+            value={settings.meetingWith}
+            maxLength={120}
+            placeholder="Example: Acme Corp, or the client's name"
+            onChange={(e) => update({ meetingWith: e.target.value })}
+          />
+        </label>
       </Section>
 
       <Section title="About you" desc="Answers are written as if you are speaking.">

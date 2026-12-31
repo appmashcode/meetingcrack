@@ -55,7 +55,8 @@ function clean(raw: unknown): MeetingRecord | null {
             actionItems: list(summary.actionItems)
           }
         : undefined,
-    notesPath: str(r.notesPath, 1000) || undefined
+    notesPath: str(r.notesPath, 1000) || undefined,
+    company: str(r.company, 120).trim() || undefined
   }
 }
 
@@ -84,6 +85,7 @@ function meta(r: MeetingRecord): MeetingMeta {
     endedAt: r.endedAt,
     mode: r.mode,
     title: r.title,
+    company: r.company ?? '',
     preview: preview.length > 180 ? preview.slice(0, 177) + '…' : preview,
     lineCount: r.lines.length,
     qaCount: r.qa.length,
@@ -120,6 +122,15 @@ export function deleteMeeting(id: unknown): void {
   if (!validId(id)) return
   rmSync(fileOf(id), { force: true })
   all().delete(id)
+}
+
+/** Sets (or clears) the company a saved meeting was with. */
+export function setMeetingCompany(id: unknown, company: unknown): MeetingMeta | null {
+  const rec = getMeeting(id)
+  if (!rec) return null
+  const next = { ...rec, company: str(company, 120).trim() || undefined }
+  const res = saveMeeting(next)
+  return res.ok ? meta(next) : null
 }
 
 export function deleteAllMeetings(): void {
@@ -166,6 +177,7 @@ export function searchMeetings(query: unknown): MeetingHit[] {
         push({ kind: 'line', speaker: l.speaker, text: matches(l.text) ? l.text : l.translation!, ts: l.ts, index })
       }
     })
+    if (!hits.length && r.company && matches(r.company)) hits.push({ kind: 'summary', text: `Meeting with ${r.company}`, index: -1 })
     if (!hits.length && matches(r.title)) hits.push({ kind: 'summary', text: r.title, index: -1 })
     if (hits.length) out.push({ meta: meta(r), hits })
     if (out.length >= MAX_RESULTS) break

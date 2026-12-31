@@ -902,7 +902,8 @@ export function useSession(
           ts: linesRef.current.find((l) => l.id === q.lineId)?.ts
         })),
       summary,
-      notesPath: notesPathRef.current ?? undefined
+      notesPath: notesPathRef.current ?? undefined,
+      company: s.meetingWith.trim() || undefined
     }
   }
 

@@ -168,6 +168,7 @@ export const DEFAULT_SETTINGS: Settings = {
   preAnswer: true,
   saveHistory: true,
   historyDays: 0,
+  meetingWith: '',
   interviewMerged: true
 }
 
@@ -339,6 +340,7 @@ function mergeFields(saved: unknown): Settings {
     preAnswer: typeof s.preAnswer === 'boolean' ? s.preAnswer : d.preAnswer,
     saveHistory: typeof s.saveHistory === 'boolean' ? s.saveHistory : d.saveHistory,
     historyDays: HISTORY_DAYS.includes(Number(s.historyDays)) ? Number(s.historyDays) : d.historyDays,
+    meetingWith: typeof s.meetingWith === 'string' ? s.meetingWith.slice(0, 120) : '',
     // Saved files from before the merge have no flag: they still need it.
     interviewMerged: s.interviewMerged === true,
     listenOrder: order(s.listenOrder, LISTENERS),

@@ -12,6 +12,58 @@ function duration(ms: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`
 }
 
+/** "Today", "Yesterday", or the date: the heading over each day's meetings. */
+function dayHeading(ts: number): string {
+  const start = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const today = start(new Date())
+  const that = start(new Date(ts))
+  if (that === today) return 'Today'
+  if (that === today - 86_400_000) return 'Yesterday'
+  return new Date(ts).toLocaleDateString([], {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(new Date(ts).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' })
+  })
+}
+
+/** Meetings in groups by day, newest first. */
+function byDay(list: MeetingMeta[]): { heading: string; items: MeetingMeta[] }[] {
+  const out: { heading: string; items: MeetingMeta[] }[] = []
+  for (const m of list) {
+    const heading = dayHeading(m.startedAt)
+    if (out[out.length - 1]?.heading === heading) out[out.length - 1].items.push(m)
+    else out.push({ heading, items: [m] })
+  }
+  return out
+}
+
+/** A delete button that asks once: the first click turns it red, the second deletes. */
+function DeleteButton({ onDelete, label = false }: { onDelete: () => void; label?: boolean }) {
+  const [sure, setSure] = useState(false)
+  useEffect(() => {
+    if (!sure) return
+    const t = setTimeout(() => setSure(false), 4000)
+    return () => clearTimeout(t)
+  }, [sure])
+  return (
+    <button
+      type="button"
+      className={label ? `hist-act danger${sure ? ' sure' : ''}` : `icon-btn hist-del${sure ? ' sure' : ''}`}
+      title={sure ? 'Click again to delete this meeting for good' : 'Delete this meeting'}
+      aria-label={sure ? 'Confirm delete' : 'Delete meeting'}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (sure) onDelete()
+        else setSure(true)
+      }}
+    >
+      <Icon name="trash" size={14} />
+      {(label || sure) && <span>{sure ? (label ? 'Delete for good?' : 'Delete?') : 'Delete'}</span>}
+    </button>
+  )
+}
+
 /** The text with every search word marked. */
 function Marked({ text, words }: { text: string; words: string[] }) {
   if (!words.length) return <>{text}</>
@@ -54,6 +106,12 @@ export function HistoryPage({ settings, onSettings }: { settings: Settings; onSe
     const t = setTimeout(() => void window.api.searchMeetings(query).then(setHits), 180)
     return () => clearTimeout(t)
   }, [query, words.length])
+
+  const remove = async (id: string): Promise<void> => {
+    await window.api.deleteMeeting(id)
+    refresh()
+    if (words.length) void window.api.searchMeetings(query).then(setHits)
+  }
 
   const show = async (id: string, focus: Focus = null): Promise<void> => {
     const rec = await window.api.getMeeting(id)
@@ -146,11 +204,38 @@ export function HistoryPage({ settings, onSettings }: { settings: Settings; onSe
         )
       ) : list.length ? (
         <div className="hist-list">
-          {list.map((m) => (
-            <button key={m.id} type="button" className="hist-item" onClick={() => void show(m.id)}>
-              <MetaLine meta={m} />
-              {m.preview && <span className="hist-preview">{m.preview}</span>}
-            </button>
+          <p className="hist-count muted small">
+            {list.length} meeting{list.length > 1 ? 's' : ''} · {list.filter((m) => m.company).length} with a company name
+          </p>
+          {byDay(list).map((g) => (
+            <section key={g.heading} className="hist-day">
+              <h3 className="hist-day-head">{g.heading}</h3>
+              {g.items.map((m) => (
+                <div
+                  key={m.id}
+                  role="button"
+                  tabIndex={0}
+                  className="hist-item hist-card"
+                  onClick={() => void show(m.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      void show(m.id)
+                    }
+                  }}
+                >
+                  <div className="hist-card-top">
+                    <MetaLine meta={m} />
+                    <DeleteButton onDelete={() => void remove(m.id)} />
+                  </div>
+                  {m.preview ? (
+                    <p className="hist-preview">{m.preview}</p>
+                  ) : (
+                    <p className="hist-preview none">Nothing was said in this meeting.</p>
+                  )}
+                </div>
+              ))}
+            </section>
           ))}
         </div>
       ) : (
@@ -172,10 +257,29 @@ function MetaLine({ meta }: { meta: MeetingMeta }) {
         <Icon name={MODE_INFO[meta.mode].icon} size={16} />
       </span>
       <span className="hist-title">
-        <b>{meta.title}</b>
-        <span className="muted small">
-          {day(meta.startedAt)} · {time(meta.startedAt)} · {duration(meta.endedAt - meta.startedAt)}
-          {meta.qaCount ? ` · ${meta.qaCount} question${meta.qaCount > 1 ? 's' : ''}` : ''}
+        <span className="hist-name">
+          <b>{meta.company || MODE_INFO[meta.mode].label}</b>
+          {meta.company && <span className="hist-mode">{MODE_INFO[meta.mode].label}</span>}
+        </span>
+        <span className="hist-facts">
+          <span title={day(meta.startedAt)}>
+            <Icon name="clock" size={12} /> {time(meta.startedAt)} · {duration(meta.endedAt - meta.startedAt)}
+          </span>
+          {meta.qaCount > 0 && (
+            <span>
+              <Icon name="chat" size={12} /> {meta.qaCount} question{meta.qaCount > 1 ? 's' : ''}
+            </span>
+          )}
+          {meta.lineCount > 0 && (
+            <span>
+              <Icon name="list" size={12} /> {meta.lineCount} line{meta.lineCount > 1 ? 's' : ''} said
+            </span>
+          )}
+          {meta.hasSummary && (
+            <span className="hist-has">
+              <Icon name="check" size={12} /> Summary
+            </span>
+          )}
         </span>
       </span>
     </span>
@@ -195,8 +299,14 @@ function MeetingView({
   onBack: () => void
   onDeleted: () => void
 }) {
-  const [sure, setSure] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [company, setCompany] = useState(rec.company ?? '')
+  const [editing, setEditing] = useState<string | null>(null)
+  const saveCompany = async (next: string): Promise<void> => {
+    const res = await window.api.setMeetingCompany(rec.id, next)
+    if (res) setCompany(res.company)
+    setEditing(null)
+  }
   const body = useRef<HTMLDivElement>(null)
   const focusId = focus ? `h-${focus.kind === 'answer' ? 'question' : focus.kind}-${focus.index}` : ''
 
@@ -224,41 +334,76 @@ function MeetingView({
   return (
     <div className="page settings-page history-page" ref={body}>
       <header className="hist-view-head">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-          <Icon name="back" size={14} /> All meetings
+        <button type="button" className="hist-back" onClick={onBack} title="Back to the list of meetings">
+          <Icon name="back" size={15} /> All meetings
         </button>
         <span className="spacer" />
-        {rec.notesPath && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void window.api.openNotes(rec.notesPath)}>
-            <Icon name="doc" size={14} /> Open PDF
-          </button>
-        )}
-        {s && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={copySummary}>
-            <Icon name={copied ? 'check' : 'copy'} size={14} /> {copied ? 'Copied' : 'Copy summary'}
-          </button>
-        )}
-        <button
-          type="button"
-          className={`btn btn-sm ${sure ? 'btn-danger' : 'btn-ghost'}`}
-          onClick={() => {
-            if (!sure) {
-              setSure(true)
-              setTimeout(() => setSure(false), 4000)
-              return
-            }
-            void window.api.deleteMeeting(rec.id).then(onDeleted)
-          }}
-        >
-          <Icon name="trash" size={14} /> {sure ? 'Delete for good?' : 'Delete'}
-        </button>
+        <div className="hist-actions">
+          {rec.notesPath && (
+            <button
+              type="button"
+              className="hist-act"
+              title="Open the PDF notes of this meeting"
+              onClick={() => void window.api.openNotes(rec.notesPath)}
+            >
+              <Icon name="doc" size={14} /> Open PDF
+            </button>
+          )}
+          {s && (
+            <button type="button" className="hist-act" title="Copy the summary and what to do" onClick={copySummary}>
+              <Icon name={copied ? 'check' : 'copy'} size={14} /> {copied ? 'Copied' : 'Copy summary'}
+            </button>
+          )}
+          <DeleteButton label onDelete={() => void window.api.deleteMeeting(rec.id).then(onDeleted)} />
+        </div>
       </header>
 
       <div className="hist-view">
-        <h2>{rec.title}</h2>
+        <h2>{company ? `Meeting with ${company}` : rec.title}</h2>
         <p className="muted">
-          {day(rec.startedAt)} · {time(rec.startedAt)} to {time(rec.endedAt)} · {duration(rec.endedAt - rec.startedAt)}
+          {MODE_INFO[rec.mode].label} · {day(rec.startedAt)} · {time(rec.startedAt)} to {time(rec.endedAt)} ·{' '}
+          {duration(rec.endedAt - rec.startedAt)}
         </p>
+        <div className="hist-company">
+          <Icon name="briefcase" size={15} />
+          {editing !== null ? (
+            <form
+              className="hist-company-edit"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void saveCompany(editing)
+              }}
+            >
+              <input
+                autoFocus
+                value={editing}
+                maxLength={120}
+                placeholder="Company or client name"
+                onChange={(e) => setEditing(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setEditing(null)}
+              />
+              <button type="submit" className="btn btn-primary btn-sm">
+                Save
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>
+                Cancel
+              </button>
+            </form>
+          ) : company ? (
+            <>
+              <span>
+                Company: <b>{company}</b>
+              </span>
+              <button type="button" className="icon-btn" title="Change the company name" onClick={() => setEditing(company)}>
+                <Icon name="edit" size={13} />
+              </button>
+            </>
+          ) : (
+            <button type="button" className="link" onClick={() => setEditing('')}>
+              Add the company or client this meeting was with
+            </button>
+          )}
+        </div>
 
         <section className="hist-sec">
           <h3>Summary</h3>
