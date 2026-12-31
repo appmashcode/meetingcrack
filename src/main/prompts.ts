@@ -205,10 +205,10 @@ export function answerPrompt(
     .filter(Boolean)
     .join(', ')
   const kind = taskKind(question)
-  if (kind === 'choice' && hasDropdowns(question)) return dropdownPrompt(who, question, language)
+  if (kind === 'choice' && hasDropdowns(question)) return dropdownPrompt(who, question)
   if (kind === 'choice') return choicePrompt(s, who, question, language, length)
   if (kind === 'output') return outputPrompt(who, question, language)
-  if (kind === 'code') return codePrompt(s, who, question, language, history)
+  if (kind === 'code') return codePrompt(who, question, language, history)
   const prepared = preparedBlock(s)
   const system = `You are a real-time speaking assistant for ${who}, a non-native speaker in a live ${modeLabel(s.mode)}. Write exactly what the user should SAY next, in first person, as the user.
 
@@ -273,7 +273,7 @@ Rules:
 }
 
 /** A coding task: working code to type in, with one line on the idea first. */
-function codePrompt(s: Settings, who: string, question: string, language: string, history: HistoryItem[]): string[] {
+function codePrompt(who: string, question: string, language: string, history: HistoryItem[]): string[] {
   const system = `You help ${who} with a coding task in a live interview or test, usually from a screenshot of a code editor or a pasted task. The text may contain small reading errors and text from around the task (browser tabs, buttons, line numbers): find the task and ignore the rest.
 Text read from a screenshot can be wrong in small ways: a wrong capital letter, a missing or changed character, or missing words (underlined names and whole lines get lost). When an example output differs from what the task clearly asks only by such a slip (for example "Olleh" for reversing "hello"), it is a reading error: solve the task as clearly meant, not the slip. Names have slips too ("q" for "g", "C" for "(", "I" for "l"): write every name as it is clearly meant (reverseStrinq is reverseString). When a name is read in two spellings, use the one made of real words, and use it the same everywhere in the code. Fill in a lost function name or starter line from the rest of the task.
 
@@ -293,7 +293,7 @@ Rules:
  * Matching with one dropdown per item: what to pick in each, one line per dropdown. Its choices are
  * hidden until a dropdown is opened, and every closed one shows a value that is not the answer.
  */
-function dropdownPrompt(who: string, question: string, language: string): string[] {
+function dropdownPrompt(who: string, question: string): string[] {
   const system = `You help ${who} with a matching question in a test where every item has its own dropdown to pick its match (for example A. map(), B. filter(), each with a dropdown). The text is read from a screenshot and may have small reading errors and text from around the question.
 A closed dropdown shows only its current value ("[dropdown, shows: …]"): what was picked so far, not the answer. Its other choices are hidden; an open dropdown lists them.
 
