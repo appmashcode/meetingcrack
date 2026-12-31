@@ -42,8 +42,10 @@ export function SuggestionCard({
   const { suggestions, activeIndex } = session
   const sug = suggestions[activeIndex]
   const [prompting, setPrompting] = useState(false)
-  // Another question closes the reading guide.
-  useEffect(() => setPrompting(false), [sug?.id, sug?.view])
+  // Each answer to say opens the reading guide by itself (when the user wants that); anything to
+  // type, pick or copy does not. Another question starts again.
+  const autoGuide = !!sug && settings.promptAuto && taskKind(sug.question) === 'spoken'
+  useEffect(() => setPrompting(autoGuide), [sug?.id, sug?.view]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const view = sug?.prepared ? (sug.view ?? 'prepared') : 'fresh'
   // While a noisy pasted question is answered, its "Question: …" line arrives first: it goes to the top.
@@ -219,6 +221,10 @@ export function SuggestionCard({
               follow={settings.captureMic}
               readLevels={session.readLevels}
               lines={session.lines}
+              heard={session.heard}
+              onFollow={session.followSpeech}
+              auto={settings.promptAuto}
+              onAuto={(promptAuto) => onSettings({ promptAuto })}
               onClose={() => setPrompting(false)}
             />
           ) : (
@@ -270,6 +276,10 @@ export function SuggestionCard({
                 follow={settings.captureMic}
                 readLevels={session.readLevels}
                 lines={session.lines}
+                heard={session.heard}
+                onFollow={session.followSpeech}
+                auto={settings.promptAuto}
+                onAuto={(promptAuto) => onSettings({ promptAuto })}
                 onClose={() => setPrompting(false)}
               />
             ) : (
@@ -289,7 +299,7 @@ export function SuggestionCard({
             <Pronunciation tips={result.pronunciation} />
           </>
         )}
-        {flags.length > 0 && !prompting && (
+        {flags.length > 0 && (
           <p className="fact-note">
             <Icon name="alert" size={13} />
             <span>

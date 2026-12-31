@@ -81,6 +81,8 @@ export interface CaptureCallbacks {
   onUtterance: (wav: ArrayBuffer, asPartial: boolean) => void
   /** Speech so far, at a short pause before the utterance ends (only when given). */
   onPartial?: (wav: ArrayBuffer) => void
+  /** The last seconds of speech, about every second, while setProgress(true). */
+  onProgress?: (wav: ArrayBuffer) => void
   onLevel: (level: number, speaking: boolean) => void
 }
 
@@ -99,6 +101,7 @@ export class AudioCapture {
       sampleRate: SAMPLE_RATE,
       onSegment: (samples, asPartial) => cb.onUtterance(encodeWav(samples, SAMPLE_RATE), asPartial),
       onPartial: cb.onPartial ? (samples) => cb.onPartial!(encodeWav(samples, SAMPLE_RATE)) : undefined,
+      onProgress: cb.onProgress ? (samples) => cb.onProgress!(encodeWav(samples, SAMPLE_RATE)) : undefined,
       onLevel: cb.onLevel
     })
   }
@@ -118,6 +121,11 @@ export class AudioCapture {
     source.connect(this.node)
     this.node.connect(mute)
     mute.connect(this.ctx.destination)
+  }
+
+  /** Sends the last seconds of speech about every second (for the reading guide), or stops. */
+  setProgress(on: boolean): void {
+    this.segmenter.setProgress(on)
   }
 
   setPaused(paused: boolean): void {

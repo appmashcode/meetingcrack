@@ -164,6 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stories: [],
   prepared: { interview: [], standup: [], client: [] },
   promptWpm: 130,
+  promptAuto: true,
   preAnswer: true,
   saveHistory: true,
   historyDays: 0,
@@ -334,6 +335,7 @@ function mergeFields(saved: unknown): Settings {
       client: preparedList(s.prepared?.client)
     },
     promptWpm: Math.min(WPM_RANGE.max, Math.max(WPM_RANGE.min, Math.round(Number(s.promptWpm) || d.promptWpm))),
+    promptAuto: typeof s.promptAuto === 'boolean' ? s.promptAuto : d.promptAuto,
     preAnswer: typeof s.preAnswer === 'boolean' ? s.preAnswer : d.preAnswer,
     saveHistory: typeof s.saveHistory === 'boolean' ? s.saveHistory : d.saveHistory,
     historyDays: HISTORY_DAYS.includes(Number(s.historyDays)) ? Number(s.historyDays) : d.historyDays,

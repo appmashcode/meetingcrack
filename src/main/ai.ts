@@ -282,7 +282,7 @@ export function transcribe(req: TranscribeRequest): Promise<ApiResult<Transcribe
       if (!s.localStt || !localSttReady()) return { text: '', language: '', engine: 'local' as const }
       const part = await transcribeLocal(req.audio, code, prompt, true, true)
       const t = part.text.toLowerCase().replace(/[!?.,\s]+$/g, '').trim()
-      const noise = !part.text || HALLUCINATIONS.has(t) || echoesPrompt(part.text, req.prompt, words)
+      const noise = !part.text || HALLUCINATIONS.has(t) || (!req.reading && echoesPrompt(part.text, req.prompt, words))
       return { text: noise ? '' : part.text, language: forced && req.speaker === 'them' ? forced.name : languageName(part.language), engine: 'local' as const }
     }
     let out: Awaited<ReturnType<typeof groqTranscribe>> | null = null

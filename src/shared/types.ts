@@ -151,6 +151,8 @@ export interface Settings {
   prepared: Record<MeetingMode, PreparedAnswer[]>
   /** Speed of the reading guide over an answer, in words a minute. */
   promptWpm: number
+  /** The reading guide opens by itself on every answer to say. */
+  promptAuto: boolean
   /** Listen while the other person is still talking and start the answer before they finish. */
   preAnswer: boolean
   /** Keep every meeting on this computer so it can be opened and searched later. */
@@ -290,6 +292,11 @@ export interface TranscribeRequest {
   prompt?: string
   /** A look at speech that is still going on: only done on this computer, and skipped when Whisper is busy. */
   partial?: boolean
+  /**
+   * The user is reading an answer aloud and the prompt holds the words they just read: hearing
+   * the same words again is the point, not an echo of the prompt.
+   */
+  reading?: boolean
 }
 
 export interface TranscribeResult {
