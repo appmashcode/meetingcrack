@@ -230,14 +230,6 @@ export function LiveView({
           <button
             type="button"
             className="icon-btn"
-            onClick={() => void session.askClipboard()}
-            title="Answer what you copied: a question or a screenshot (Ctrl+Shift+V)"
-          >
-            <Icon name="paste" size={16} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
             onClick={() => void window.api.resetOverlayPlace()}
             title="Fit back to its place at the top of the screen"
             aria-label="Fit to the top of the screen"
